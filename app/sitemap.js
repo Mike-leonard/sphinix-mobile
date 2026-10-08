@@ -1,24 +1,27 @@
 import prisma from '@/lib/prisma';
 import { getSettings } from '@/actions/settings';
-import { generateBrandSlug, generateDeviceSlug } from '@/lib/utils';
+import { generateBrandSlug, generateBlogSlug } from '@/lib/utils';
 import { generateComparisonPairs } from '@/lib/devices/comparison-helpers';
 
 export const revalidate = 86400; // Cache sitemap for 24 hours
 
-export default async function sitemap() {
-  const settings = await getSettings();
-  
-  if (settings.seo?.advanced?.generateSitemap === false) {
-    return [];
-  }
+/**
+ * Safely parses Date objects to avoid serialization crashes in Next.js
+ */
+function safeDate(input) {
+  if (!input) return new Date();
+  const d = new Date(input);
+  return isNaN(d.getTime()) ? new Date() : d;
+}
 
+export default async function sitemap() {
   // Determine production base URL, ensuring no accidental localhost in production environments
   let baseUrl = (process.env.NEXT_PUBLIC_BASE_URL || process.env.BASE_URL || 'https://sphinix.xyz').replace(/\/$/, '');
   if (process.env.NODE_ENV === 'production' && (baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1'))) {
     baseUrl = 'https://sphinix.xyz';
   }
 
-  // Static site routes
+  // Static site routes fallback
   const staticRoutes = [
     {
       url: `${baseUrl}`,
@@ -42,81 +45,116 @@ export default async function sitemap() {
       url: `${baseUrl}/compare`,
       lastModified: new Date(),
       changeFrequency: 'weekly',
-      priority: 0.8,
+      priority: 0.85,
+    },
+    {
+      url: `${baseUrl}/comparisons`,
+      lastModified: new Date(),
+      changeFrequency: 'weekly',
+      priority: 0.85,
+    },
+    {
+      url: `${baseUrl}/contact-support`,
+      lastModified: new Date(),
+      changeFrequency: 'monthly',
+      priority: 0.5,
+    },
+    {
+      url: `${baseUrl}/privacy-policy`,
+      lastModified: new Date(),
+      changeFrequency: 'yearly',
+      priority: 0.3,
+    },
+    {
+      url: `${baseUrl}/terms-of-service`,
+      lastModified: new Date(),
+      changeFrequency: 'yearly',
+      priority: 0.3,
     },
   ];
 
-  // Dynamic published smartphone detail pages
-  let phoneRoutes = [];
-  let publishedDevices = [];
   try {
-    publishedDevices = await prisma.device.findMany({
-      where: { status: 'PUBLISHED' },
-      select: {
-        id: true,
-        name: true,
-        brandName: true,
-        updatedAt: true,
-        isTopRated: true,
-        isNew: true,
-        rating: true
-      },
-      orderBy: [
-        { isTopRated: 'desc' },
-        { isNew: 'desc' },
-        { rating: 'desc' },
-        { updatedAt: 'desc' }
-      ]
-    });
+    const settings = await getSettings();
+    if (settings?.seo?.advanced?.generateSitemap === false) {
+      return [];
+    }
 
-    phoneRoutes = publishedDevices.map((device) => {
-      const brandSlug = generateBrandSlug(device.brandName || 'general');
-      const deviceSlug = device.id; // Direct canonical ID ensures zero 404s
-      return {
-        url: `${baseUrl}/phones/${brandSlug}/${deviceSlug}`,
-        lastModified: device.updatedAt ? new Date(device.updatedAt) : new Date(),
+    // Dynamic published smartphone detail pages
+    let phoneRoutes = [];
+    let publishedDevices = [];
+    try {
+      publishedDevices = await prisma.device.findMany({
+        where: { status: 'PUBLISHED' },
+        select: {
+          id: true,
+          name: true,
+          brandName: true,
+          updatedAt: true,
+          isTopRated: true,
+          isNew: true,
+          rating: true
+        },
+        orderBy: [
+          { isTopRated: 'desc' },
+          { isNew: 'desc' },
+          { rating: 'desc' },
+          { updatedAt: 'desc' }
+        ]
+      });
+
+      phoneRoutes = (publishedDevices || []).map((device) => {
+        const brandSlug = generateBrandSlug(device.brandName || 'general');
+        const deviceSlug = device.id;
+        return {
+          url: `${baseUrl}/phones/${brandSlug}/${deviceSlug}`,
+          lastModified: safeDate(device.updatedAt),
+          changeFrequency: 'weekly',
+          priority: 0.8,
+        };
+      });
+    } catch (e) {
+      console.error('Error generating phone sitemap routes:', e);
+    }
+
+    // Dynamic published smartphone comparison pages
+    let comparisonRoutes = [];
+    try {
+      const comparisonPairs = generateComparisonPairs(publishedDevices || [], 60);
+      comparisonRoutes = (comparisonPairs || []).map((pair) => ({
+        url: `${baseUrl}/compare/${pair.slug}`,
+        lastModified: safeDate(pair.updatedAt),
         changeFrequency: 'weekly',
-        priority: 0.8,
-      };
-    });
-  } catch (e) {
-    console.error('Error generating phone sitemap routes:', e);
+        priority: 0.85,
+      }));
+    } catch (e) {
+      console.error('Error generating comparison sitemap routes:', e);
+    }
+
+    // Dynamic published blog articles
+    let blogRoutes = [];
+    try {
+      const publishedBlogs = await prisma.blog.findMany({
+        where: { status: 'PUBLISHED' },
+        select: { id: true, title: true, updatedAt: true }
+      });
+
+      blogRoutes = (publishedBlogs || []).map((blog) => {
+        const blogSlug = generateBlogSlug(blog.title) || String(blog.id);
+        return {
+          url: `${baseUrl}/blogs/${blogSlug}`,
+          lastModified: safeDate(blog.updatedAt),
+          changeFrequency: 'weekly',
+          priority: 0.7,
+        };
+      });
+    } catch (e) {
+      console.error('Error generating blog sitemap routes:', e);
+    }
+
+    return [...staticRoutes, ...phoneRoutes, ...comparisonRoutes, ...blogRoutes];
+  } catch (globalError) {
+    console.error('Global error in sitemap generation:', globalError);
+    // Return static routes so sitemap.xml NEVER throws 500 Internal Server Error
+    return staticRoutes;
   }
-
-  // Dynamic published smartphone comparison pages
-  let comparisonRoutes = [];
-  try {
-    const comparisonPairs = generateComparisonPairs(publishedDevices || [], 60);
-    comparisonRoutes = comparisonPairs.map((pair) => ({
-      url: `${baseUrl}/compare/${pair.slug}`,
-      lastModified: pair.updatedAt,
-      changeFrequency: 'weekly',
-      priority: 0.85,
-    }));
-  } catch (e) {
-    console.error('Error generating comparison sitemap routes:', e);
-  }
-
-  // Dynamic published blog articles
-  let blogRoutes = [];
-  try {
-    const publishedBlogs = await prisma.blog.findMany({
-      where: { status: 'PUBLISHED' },
-      select: { slug: true, updatedAt: true }
-    });
-
-    blogRoutes = publishedBlogs.map((blog) => {
-      return {
-        url: `${baseUrl}/blogs/${blog.slug}`,
-        lastModified: blog.updatedAt ? new Date(blog.updatedAt) : new Date(),
-        changeFrequency: 'weekly',
-        priority: 0.7,
-      };
-    });
-  } catch (e) {
-    console.error('Error generating blog sitemap routes:', e);
-  }
-
-  return [...staticRoutes, ...phoneRoutes, ...comparisonRoutes, ...blogRoutes];
 }
-

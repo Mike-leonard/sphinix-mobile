@@ -9,11 +9,34 @@
 
 ## 2. Utility References
 
+### Module: `lib/devices/comparison-helpers.js`
+*   **Purpose:** Core helper module for the canonical comparison engine, parsing hyphenated permalink slugs and formatting comparison matrices.
+*   **Key Functions:**
+    *   `buildComparisonSlug(ids)`: Converts an array of device ID strings into a canonical, SEO-friendly hyphenated slug (e.g. `['apple-iphone-17-pro-max', 'samsung-galaxy-s26-ultra']` ➔ `'apple-iphone-17-pro-max-vs-samsung-galaxy-s26-ultra'`).
+    *   `parseComparisonSlug(slug)`: Parses a canonical `-vs-` URL slug back into an array of clean device ID strings.
+    *   `formatDeviceForComparison(device)`: Normalizes hardware specifications and pricing into standardized comparison rows.
+    *   `normalizeComparisonSpecValue(val)`: Standardizes unit labels (RAM, mAh, MP, GHz) for side-by-side spec evaluation.
+
 ### Module: `lib/r2-client.js`
 *   **Purpose:** Initializes AWS SDK S3Client configured for Cloudflare R2 object storage.
 *   **Key Exports:**
     *   `r2Client`: Initialized `S3Client` pointing to `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`.
     *   `R2_CONFIG`: Configuration object exposing `bucketName` and `publicDomain`.
+*   **Storage Directory Conventions:**
+    *   `<brand>/<device>/gallery/`: 4-angle device gallery photos (`Front View`, `Back View`, `Camera`, `Side Profile`).
+    *   `<brand>/<device>/posters/`: Hero and inline article/description posters.
+    *   `brands/`: Manufacturer logos and iconography.
+
+### Module: `lib/mail.js`
+*   **Purpose:** Transactional email transport layer built on `nodemailer`.
+*   **Key Functions:**
+    *   `getMailTransporter()`: Creates a reusable SMTP transport using environment variables (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`) or database settings fallback (`settings.smtp`).
+    *   `sendMail({ to, subject, html, text })`: Dispatches transactional messages with error handling and fallback logging.
+
+### Module: `lib/rate-limit.js`
+*   **Purpose:** In-memory sliding window rate limiter designed to guard high-value endpoints against abuse without external Redis dependencies.
+*   **Key Functions:**
+    *   `rateLimit(identifier, limit, windowMs)`: Verifies request frequency for a given client IP or user ID, returning `{ success: boolean, remaining: number, reset: number }`.
 
 ### Module: `lib/affiliate-helpers.js`
 *   **Purpose:** Pure helper module for affiliate country normalization, store link state mutations, and active market counts.
@@ -27,11 +50,12 @@
 ### Module: `lib/utils.js`
 *   **Purpose:** Miscellaneous utility functions (formatting, Tailwind class name concatenation, slug formatting, image extraction).
 *   **Key Functions:**
-    *   `cn(...inputs)`: Merges Tailwind/CSS class names cleanly using `clsx` and `tailwind-merge`. Used by UI components like `Skeleton` (`components/ui/skeleton.jsx`).
-    *   `generateBlogSlug(title)`: Takes a raw string, splits by special characters, trims, lowercases, and replaces non-alphanumeric characters with hyphens to create URL-safe slugs for dynamic routing. Used when creating blogs or duplicating posts (`duplicateBlog`).
-    *   `generateDeviceSlug(title)`: Alias mapped to `generateBlogSlug` to maintain consistency across domain entities. Used by `createDevice` and `duplicateDevice` to set the permanent ID string.
-    *   `generateBrandSlug(brand)`: Generates URL-friendly brand slugs for `/phones/[brandSlug]` dynamic routes.
-    *   `getFirstImageUrl(device)`: Intelligently extracts the primary display image from either top-level device `images` or nested `specs.images`, returning a valid string URL or fallback placeholder.
+    *   `cn(...inputs)`: Merges Tailwind/CSS class names cleanly using `clsx` and `tailwind-merge`.
+    *   `generateBlogSlug(title)`: Creates URL-safe slugs for blog dynamic routing.
+    *   `generateDeviceSlug(title)`: Generates permanent device ID strings for `/phones/[brandSlug]/[deviceSlug]`.
+    *   `generateBrandSlug(brand)`: Generates URL-friendly brand slugs for `/phones/[brandSlug]` dynamic hubs.
+    *   `getDeviceFirstImage(device)` / `getFirstImageUrl(device)`: Intelligently extracts the primary display image from either top-level device `images` or nested `specs.images`, returning a valid string URL or fallback placeholder.
+    *   `getDeviceImageAlt(device, index)`: Returns targeted SEO alt text for a specific image index.
 
 ### Module: `lib/settings-helpers.js`
 *   **Purpose:** Deep merging default settings schemas with database JSON values.

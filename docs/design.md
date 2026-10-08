@@ -22,22 +22,31 @@
 *   **Global Layout:**
     *   Tailwind CSS v4 handles styling and layout boundaries.
     *   Responsive design strategy is mobile-first, capping out at a `max-w-7xl` or `max-w-[1400px]` centered container for ultra-wide desktop monitors.
+*   **Top Navigation Progress Bar (OpenAI Developers Loading Style):**
+    *   Mounted in `app/layout.js` via `nextjs-toploader` to eliminate full-page route-blocking skeletons.
+    *   Anchored at the very top edge of the browser (`position: fixed; top: 0; left: 0; width: 100%; height: 3px; z-index: 999999;`).
+    *   Features a vibrant glowing gradient: `linear-gradient(90deg, #8b5cf6 0%, #a855f7 50%, #6366f1 100%)` with an animated glowing head peg (`box-shadow: 0 0 14px #8b5cf6, 0 0 6px #a855f7`).
+    *   Completely non-blocking (`pointer-events: none !important`), allowing visitors to view and interact with the active page during asynchronous route transitions.
 *   **Navigation Structure:**
     *   Desktop: Horizontal top navigation with an always-visible search input and quick links.
     *   Tablet/Mobile: Collapses into a Hamburger Menu with sliding overlays placed inside `<Sheet>` containers.
     *   **Theme Management:** Next-Themes `ThemeProvider` handles the `class` toggle, appending `.dark` to the HTML tag instantly without flashing.
+*   **Brand Taxonomy Hubs (`/phones/[brandSlug]`):**
+    *   Dedicated landing hubs for smartphone manufacturers featuring customizable H1 headers, brand description introductions, logo displays, and targeted brand catalogs.
 *   **Admin Dashboard Layout:**
     *   A permanent vertical `DashboardSidebar` tracks navigation state. The main content pane implements strict width caps and independent scrolling to avoid window scrolling.
     *   Dashboard elements utilize a flatter, more condensed layout (e.g. data tables, form sections).
 *   **Dynamic Grid Limits & Spec Badges:**
     *   The `/phones` grid layout (items per page, spec card badge limit) and home page section limits are dynamically governed by admin settings stored in PostgreSQL (`settings.appearance.phones` and `settings.appearance.home`).
 
-## 3. UI Component System & Shimmer Loading Skeletons
-*   **Shimmer Loading Skeletons (`components/ui/skeleton.jsx`):** Animated Tailwind pulse component (`animate-pulse`) used to construct 1-to-1 route loading skeletons across all public and admin pages (`loading.js`), eliminating layout shift during SSR navigation.
+## 3. UI Component System & Modular Skeletons
+*   **Non-Blocking Route Architecture:**
+    *   Route-level `loading.js` files were removed from top routes (`app/(main)/loading.js`, `app/(main)/phones/loading.js`, etc.) to prevent Next.js App Router from unmounting active views and flashing full-screen skeletons.
+    *   **Modular Skeletons (`components/skeletons/`):** Shimmer skeleton layouts (`MainLoading`, `PhonesLoading`, `CompareLoading`, `ComparisonsLoading`, `DeviceDetailLoading`, `BlogsLoading`, `BlogDetailLoading`, `DashboardLoading`) are preserved as modular components for targeted Suspense boundaries and client redirect fallbacks.
 *   **State Orchestrator Pattern:** Complex features (e.g., `BlogsManager`, `DevicesManager`, `BlogEditor`, `CategoryManager`, `AffiliateCountryManager`, `DeviceAffiliateInputs`, and all `SettingsForm` variants) use the Orchestrator pattern. A parent component manages top-level state and API interactions, while modular child components handle UI rendering.
 *   **Base Library:** `shadcn/ui` components are heavily integrated to handle accessibility and logic, while strictly preserving custom Tailwind brand aesthetics.
-*   **Modals & Dialogs:**
-    *   Sliding drawers (Compare Drawer, Mobile Nav) use Shadcn's `<Sheet>`.
+*   **Modals & Drawers:**
+    *   **Compare Drawer (`CompareDrawer.jsx`):** Sliding bottom sheet displaying active devices queued for comparison with quick thumbnail removal, comparison counter, and canonical `-vs-` link navigation.
     *   **Custom Modals:** Critical administrative actions (e.g., Delete, Trash, Unsaved Changes, Add Retailer) bypass native `window.confirm()` and `window.prompt()` in favor of custom backdrop-blurred dialog modals (`DeleteCategoryModal`, `BlogsConfirmModal`, `LeaveConfirmationModal`, `AddRetailerModal`).
     *   **Spec Finder Modal (`SpecFinderModal`):** Sleek modal for searching single-attribute values on the web with live Jina scraping and markdown table results.
     *   **Cross-Validation Auditor Modal (`DeviceSpecValidatorModal`):** Side-by-side comparison table showing current specs vs. web ground truth with discrepancy chips and 1-click update buttons.

@@ -3,7 +3,7 @@
 This document outlines all components in the project and identifies whether they are **Client Components** (`🌐`) or **Server Components** (`🖥️`).
 
 ## `app/`
-- 🖥️ **layout.js** - Server Component
+- 🖥️ **layout.js** - Server Component (Mounts `NextTopLoader`, `DynamicStyles`, `StructuredData`, `ThemeProvider`, `SettingsProvider`, `CookieConsent`)
 - 🖥️ **sitemap.js** - Server Component
 - 🖥️ **not-found.js** - Server Component
 - 🌐 **error.js** - Client Component
@@ -22,7 +22,6 @@ This document outlines all components in the project and identifies whether they
 
 ## `app/(main)/`
 - 🖥️ **layout.js** - Server Component
-- 🖥️ **loading.js** - Server Component
 - 🖥️ **page.js** - Server Component
 
 ## `app/(main)/_components/`
@@ -44,11 +43,9 @@ This document outlines all components in the project and identifies whether they
 
 ## `app/(main)/blogs/`
 - 🖥️ **layout.js** - Server Component
-- 🖥️ **loading.js** - Server Component
 - 🖥️ **page.js** - Server Component
 
 ## `app/(main)/blogs/[blogSlug]/`
-- 🖥️ **loading.js** - Server Component
 - 🖥️ **page.js** - Server Component
 
 ## `app/(main)/blogs/[blogSlug]/_components/`
@@ -62,24 +59,34 @@ This document outlines all components in the project and identifies whether they
 - 🖥️ **BlogList.jsx** - Server Component
 - 🖥️ **BlogPageHeader.jsx** - Server Component
 
+## `app/(main)/compare/`
+- 🖥️ **layout.js** - Server Component
+- 🖥️ **[[...comparisonSlug]]/page.jsx** - Server Component
+
+## `app/(main)/compare/_components/`
+- 🖥️ **ComparisonBody.jsx** - Server Component
+- 🖥️ **ComparisonBreadcrumb.jsx** - Server Component
+- 🖥️ **ComparisonHeader.jsx** - Server Component
+- 🌐 **EmptyState.jsx** - Client Component
+
 ## `app/(main)/comparisons/`
 - 🖥️ **layout.js** - Server Component
-- 🖥️ **loading.js** - Server Component
 - 🌐 **page.jsx** - Client Component
 
 ## `app/(main)/comparisons/_components/`
 - 🖥️ **ComparisonBody.jsx** - Server Component
 - 🖥️ **ComparisonBreadcrumb.jsx** - Server Component
 - 🖥️ **ComparisonHeader.jsx** - Server Component
-- 🖥️ **EmptyState.jsx** - Server Component
+- 🌐 **EmptyState.jsx** - Client Component
 
 ## `app/(main)/phones/`
 - 🖥️ **layout.js** - Server Component
-- 🖥️ **loading.js** - Server Component
+- 🖥️ **page.js** - Server Component
+
+## `app/(main)/phones/[brandSlug]/`
 - 🖥️ **page.js** - Server Component
 
 ## `app/(main)/phones/[brandSlug]/[deviceSlug]/`
-- 🖥️ **loading.js** - Server Component
 - 🖥️ **page.js** - Server Component
 
 ## `app/(main)/phones/[brandSlug]/[deviceSlug]/_components/`
@@ -141,7 +148,6 @@ This document outlines all components in the project and identifies whether they
 - 🌐 **DashboardSidebar.jsx** - Client Component
 - 🌐 **error.js** - Client Component
 - 🖥️ **layout.js** - Server Component
-- 🖥️ **loading.js** - Server Component
 - 🌐 **page.js** - Client Component
 
 ## `app/dashboard/_components/`
@@ -418,6 +424,16 @@ This document outlines all components in the project and identifies whether they
 - 🖥️ **RightSidebar.jsx** - Server Component
 - 🖥️ **TopRated.jsx** - Server Component
 - 🖥️ **TrendingBlogsSidebar.jsx** - Server Component
+
+## `components/skeletons/`
+- 🖥️ **BlogDetailLoading.jsx** - Server Component
+- 🖥️ **BlogsLoading.jsx** - Server Component
+- 🖥️ **CompareLoading.jsx** - Server Component
+- 🖥️ **ComparisonsLoading.jsx** - Server Component
+- 🖥️ **DashboardLoading.jsx** - Server Component
+- 🖥️ **DeviceDetailLoading.jsx** - Server Component
+- 🖥️ **MainLoading.jsx** - Server Component
+- 🖥️ **PhonesLoading.jsx** - Server Component
 
 ## `components/ui/`
 - 🖥️ **badge.jsx** - Server Component

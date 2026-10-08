@@ -17,6 +17,7 @@ This document outlines completed UX/stability enhancements, planned feature pipe
   - Integrated AWS SDK S3Client (`@aws-sdk/client-s3`) configured with Cloudflare R2 (`lib/r2-client.js`).
   - Implemented server actions (`actions/media-actions.js`): `uploadMediaToR2`, `listR2MediaFiles`, and `deleteMediaFromR2`.
   - Built `R2MediaImporterModal.jsx` in the device gallery section: provides drag & drop cloud file uploads, bucket browsing, and one-click angle slotting (`Front View`, `Back View`, `Camera`, `Side Profile`) with automated SEO alt text suggestion.
+  - Extended R2 asset hosting to inline article and device overview posters (`<brand>/<device>/posters/`), eliminating external hotlink dependencies and database bloat.
 
 ### 3. 🔍 Live Spec Web Search & Cross-Validation Auditor
 - **Implemented**:
@@ -30,15 +31,11 @@ This document outlines completed UX/stability enhancements, planned feature pipe
   - Added `CookieConsent.jsx` and `AnalyticsWrapper.jsx` to gate Google Analytics and Search Console tracking until visitor consent is granted.
   - Aligned QuickSpecs terms in `DeviceSpecBlock.jsx` with vertical start alignment (`items-start`), preventing awkward text wrapping.
 
-### 5. ⚡ 1-to-1 Shimmer Loading Skeletons (`loading.js` & `skeleton.jsx`)
-- **Implemented**: Created matching shimmer loading skeletons across all public and admin routes:
-  - `app/(main)/loading.js`: Homepage 1-to-1 shimmer skeleton (hero carousel, 4 product cards, view all button, 5 blog cards, read more button, right sidebar).
-  - `app/(main)/phones/loading.js`: Smartphone catalog skeleton dynamically reading user's saved `viewMode` cookie for Grid vs List shimmer.
-  - `app/(main)/phones/[brandSlug]/[deviceSlug]/loading.js`: Device details skeleton (gallery, quick info, spec tabs, related devices).
-  - `app/(main)/blogs/loading.js`: Blogs list skeleton (6 horizontal cards, pagination, right sidebar).
-  - `app/(main)/blogs/[blogSlug]/loading.js`: Article detail skeleton (hero, author meta, content paragraphs, related articles).
-  - `app/(main)/comparisons/loading.js`: Comparison page skeleton (sticky header comparison cards, spec table).
-  - `app/dashboard/loading.js`: Admin dashboard skeleton (4 metric cards, analytics chart/table).
+### 5. 🚀 Non-Blocking Top Progress Bar (`nextjs-toploader`) & Modular Skeletons
+- **Implemented**:
+  - **OpenAI Developers Loading Style**: Integrated `nextjs-toploader` in `app/layout.js` with glowing brand gradient (`linear-gradient(90deg, #8b5cf6, #a855f7, #6366f1)`) and cubic-bezier easing.
+  - **Zero Blocking**: Removed disruptive route-level `loading.js` files that previously unmounted the active page and flashed full-screen skeletons on navigation. Current page content remains fully visible and interactive while background data fetches.
+  - **Modular Skeletons**: Preserved skeleton layouts in `components/skeletons/` (`MainLoading`, `PhonesLoading`, `CompareLoading`, `ComparisonsLoading`, `DeviceDetailLoading`, `BlogsLoading`, `BlogDetailLoading`, `DashboardLoading`) for targeted Suspense boundaries.
 
 ### 6. 🛡️ React Route Error Boundaries & Custom 404 Page
 - **Implemented**:
@@ -52,12 +49,23 @@ This document outlines completed UX/stability enhancements, planned feature pipe
   - `SiteKitVisitorsChart.jsx`: Added stateful interactive sub-tabs (**Channels**, **Locations**, **Devices**) with dynamic pie chart and legend updates.
   - `app/api/auth/callback/route.js`: Sanitized OAuth origin to prevent `0.0.0.0:3000` redirect error on live production domains (`NEXT_PUBLIC_BASE_URL`).
 
-### 8. 🔄 Item Duplication, Interactive Status Toggling & Auto Slug Migration
+### 8. 🔄 Item Duplication, Interactive Status Toggling & Permanent Slugs
 - **Implemented**:
   - **Blog & Phone Duplication**: Added `duplicateBlog(id)` and `duplicateDevice(id)` server actions to clone posts/phones into `Draft` status titled `"[Original Title] (Copy)"` with clean unique slugs.
   - **Interactive Status Badge Toggling**: Status badges (`Draft` $\leftrightarrow$ `Published`) in table rows act as direct click toggles.
-  - **Status Protection Guard**: Disabled trashing published blogs and devices (`opacity-50 cursor-not-allowed`) until transitioned to `Draft` state first.
-  - **Permanent Primary Key Slugs**: Device slug/IDs remain permanent even when device titles are changed later.
+  - **Status Protection Guard**: Disabled trashing published blogs and devices until transitioned to `Draft` state first.
+  - **Permanent Primary Key Slugs**: Device slug/IDs remain permanent even when device titles are updated later, preserving SEO rankings.
+
+### 9. ⚡ Canonical Comparison Permalinks (`-vs-` Slug Engine & Auto-Redirection)
+- **Implemented**:
+  - Replaced legacy query-parameter comparisons (`/compare?ids=1,2`) with semantic, SEO-optimized comparison URLs: `/compare/<device1>-vs-<device2>`.
+  - Automatic client and server redirection from empty states and compare drawer selections to canonical slug format.
+  - Enhanced OpenGraph and metadata generation for comparison pairs.
+
+### 10. 🏷️ Brand SEO Landing Pages & Dynamic Taxonomy Hubs
+- **Implemented**:
+  - Dynamic brand hub route `/phones/[brandSlug]` reading brand-specific metadata, custom H1 headers, introductory descriptions, and targeted device inventories from PostgreSQL.
+  - Automatic fallback defaults for all registered smartphone brands with structured schema markup.
 
 ---
 
@@ -106,10 +114,12 @@ This document outlines completed UX/stability enhancements, planned feature pipe
 | Feature | Target Area | Status | Priority |
 | :--- | :--- | :--- | :--- |
 | **Device Details Export & Import (JSON)** | Device Editor (`DeviceEditor.jsx`) | ✅ Completed | High |
-| **Cloudflare R2 Media Importer Modal** | Device Gallery (`DeviceGalleryInputs.jsx`) | ✅ Completed | High |
+| **Cloudflare R2 Media Importer Modal & Posters** | Device Gallery & Descriptions (`R2MediaImporterModal`) | ✅ Completed | High |
 | **Spec Web Search & Cross-Validation Auditor** | Phone Editor Modals (`SpecFinder`, `Validator`) | ✅ Completed | High |
 | **Neutral Card Themes & Cookie Consent** | Public Site & Layout | ✅ Completed | High |
-| **Shimmer Skeletons & Error Boundaries** | App-wide (`loading.js`, `error.js`, `not-found.js`) | ✅ Completed | High |
+| **Top Loading Bar & Non-Blocking Navigation** | Global Layout (`NextTopLoader`, `globals.css`) | ✅ Completed | High |
+| **Canonical Comparison Permalinks (`-vs-`)** | Compare Hub (`/compare/[slug]`) | ✅ Completed | High |
+| **Brand SEO Landing Pages** | Brand Hub (`/phones/[brandSlug]`) | ✅ Completed | High |
 | **Duplication, Status Protection & Auto Slug Migration** | Admin (`/dashboard/phones`, `/dashboard/blogs`) | ✅ Completed | High |
 | **Device User Reviews & Comments** | Public Phone Pages & Admin | Pending | High |
 | **Blog Post Comments** | Public Blog Pages & Admin | Pending | High |

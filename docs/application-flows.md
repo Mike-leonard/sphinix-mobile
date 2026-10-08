@@ -8,10 +8,10 @@ This document provides a comprehensive guide detailing all **Public Visitor User
 
 ## 📋 Table of Contents
 1. [Public Visitor Guide](#1-public-visitor-guide)
-   - [1.1 Homepage Navigation & Instant Shimmer Skeleton](#11-homepage-navigation--instant-shimmer-skeleton)
-   - [1.2 Smartphone Catalog & View Mode Toggles](#12-smartphone-catalog--view-mode-toggles)
-   - [1.3 Side-by-Side Device Comparison Tool](#13-side-by-side-device-comparison-tool)
-   - [1.4 Device Specification Details & Geo-Targeted Buy Links](#14-device-specification-details--geo-targeted-buy-links)
+   - [1.1 Homepage Navigation & Non-Blocking Top Progress Bar](#11-homepage-navigation--non-blocking-top-progress-bar)
+   - [1.2 Smartphone Catalog, Brand Hubs & View Mode Toggles](#12-smartphone-catalog-brand-hubs--view-mode-toggles)
+   - [1.3 Side-by-Side Device Comparison Tool & Canonical Slugs](#13-side-by-side-device-comparison-tool--canonical-slugs)
+   - [1.4 Device Specification Details, R2 Media & Geo-Targeted Buy Links](#14-device-specification-details-r2-media--geo-targeted-buy-links)
    - [1.5 Tech Blog & Articles](#15-tech-blog--articles)
    - [1.6 Theme Customization (Light / Dark Mode)](#16-theme-customization-light--dark-mode)
    - [1.7 Error Handling, 404 Not Found & Fail-Safe Recovery](#17-error-handling-404-not-found--fail-safe-recovery)
@@ -28,9 +28,9 @@ This document provides a comprehensive guide detailing all **Public Visitor User
 
 ## 1. Public Visitor Guide
 
-### 1.1 Homepage Navigation & Instant Shimmer Skeleton
-- **Header Bar:** Contains quick links to `/phones`, `/blogs`, `/comparisons`, global search input, light/dark theme toggle, and authentication options.
-- **Instant Shimmer Skeleton (`app/(main)/loading.js`):** Displays a 1-to-1 matching loading skeleton (hero carousel shimmer, 4 product card shimmers, 5 blog card shimmers, right sidebar shimmers) the moment a user clicks any home link.
+### 1.1 Homepage Navigation & Non-Blocking Top Progress Bar
+- **Header Bar:** Contains quick links to `/phones`, `/blogs`, `/compare`, global search input, light/dark theme toggle, and user profile / authentication options.
+- **Non-Blocking Navigation (OpenAI Developers Style):** Clicking any navigation link immediately triggers the slim, glowing purple-to-indigo progress bar at the very top edge of the browser viewport. Unlike traditional full-page skeleton loaders, the current page remains mounted, visible, and interactive until the destination page completes rendering.
 - **Hero Carousel:** Showcases featured smartphones with direct specification teasers, high-contrast theme-aware cards, and direct navigation links (optimized with responsive font scaling and non-overlapping mobile layouts).
 - **Latest Products Grid:** Displays recent smartphone additions with spec badges (governed dynamically by Dashboard Appearance settings) and unified neutral gradients.
 - **Latest News & Tech Articles:** Features trending blog posts with category tags and reading time estimates.
@@ -40,11 +40,11 @@ This document provides a comprehensive guide detailing all **Public Visitor User
 
 ---
 
-### 1.2 Smartphone Catalog & View Mode Toggles (`/phones`)
+### 1.2 Smartphone Catalog, Brand Hubs & View Mode Toggles (`/phones`)
 - **Global Search:** Type any smartphone name or brand into the search input to dynamically filter items.
-- **Brand Selection:** Filter smartphones by brand (Apple, Samsung, Xiaomi, OnePlus, Google, etc.).
+- **Brand Selection & Landing Pages (`/phones/[brandSlug]`):** Filter smartphones by brand (Apple, Samsung, Xiaomi, Honor, Google, etc.). Dedicated brand hub pages feature custom H1 headings, brand introductions, and manufacturer device catalogs.
 - **Sidebar Specification Filters:** Filter products by custom technical attributes (Price ranges, RAM, Battery capacity, Display type, OS).
-- **Sorting & Dynamic View Mode Skeletons:** Toggle between Grid View and List View formats. The route skeleton (`app/(main)/phones/loading.js`) automatically reads the user's saved `viewMode` cookie to render the matching Grid vs List shimmer skeleton.
+- **Sorting & View Mode Toggles:** Toggle between Grid View and List View formats. The user's preferred layout is saved in a cookie to persist across browsing sessions.
 - **Image Fallback Optimization:** Grid and list cards intelligently extract first valid images from database records via `getFirstImageUrl()`.
 
 ![Smartphones Catalog Page Interface](s-shot/phones_catalog.png)
@@ -52,10 +52,12 @@ This document provides a comprehensive guide detailing all **Public Visitor User
 
 ---
 
-### 1.3 Side-by-Side Device Comparison Tool (`/comparisons`)
-1. **Adding Devices to Compare:** Click the **"Compare"** button on any smartphone card.
-2. **Compare Drawer:** An interactive bottom drawer opens, displaying selected devices.
-3. **Compare Execution:** Click **"Compare Now"** to open `/comparisons` for a detailed side-by-side spec evaluation.
+### 1.3 Side-by-Side Device Comparison Tool & Canonical Slugs (`/compare`)
+1. **Adding Devices to Compare:** Click the **"Compare"** button on any smartphone card or detail page.
+2. **Compare Drawer (`CompareDrawer.jsx`):** An interactive sliding bottom drawer opens, displaying selected devices with thumbnails, model names, and removal buttons.
+3. **Canonical Comparison Permalinks:** Clicking **"Compare Now"** navigates to a search-engine-friendly canonical URL:
+   - Format: `/compare/<device1-slug>-vs-<device2-slug>` (e.g. `/compare/apple-iphone-17-pro-max-vs-samsung-galaxy-s26-ultra`).
+   - Legacy query URLs (`/compare?ids=1,2`) automatically redirect to the canonical `-vs-` format.
 4. **Highlights & Differences:** Displays side-by-side comparison tables highlighting spec advantages (screen size, chipset, camera megapixels, battery mAh, expert rating scores).
 
 ![Side-by-Side Device Comparison Tool Interface](s-shot/comparisons_page.png)
@@ -63,14 +65,15 @@ This document provides a comprehensive guide detailing all **Public Visitor User
 
 ---
 
-### 1.4 Device Specification Details & Geo-Targeted Buy Links (`/phones/[brandSlug]/[deviceSlug]`)
+### 1.4 Device Specification Details, R2 Media & Geo-Targeted Buy Links (`/phones/[brandSlug]/[deviceSlug]`)
 - **Quick Info Header:** Device launch image, price, key specs, and buy links.
 - **Clean QuickSpecs Layout:** Key specs rendered via `DeviceSpecBlock.jsx` with aligned vertical tags (`items-start`), preventing awkward line wrapping.
+- **Cloudflare R2 Media:** High-resolution 4-angle gallery photos (`Front View`, `Back View`, `Camera`, `Side Profile`) and article description posters are served from Cloudflare R2 global CDN edge locations.
 - **Geo-IP Targeted Buy Links:** Automatically detects the visitor's country (e.g. 🇮🇹 Italy, 🇺🇸 US, 🇪🇸 Spain, 🇧🇩 Bangladesh) via Vercel/Cloudflare headers and client IP lookups:
   - Renders country-specific store affiliate buttons (e.g. MediaWorld, Fnac, Daraz, Amazon) with localized currency symbols (`$`, `€`, `৳`, `CA$`, `£`, `₹`, `A$`, `R$`, `¥`).
   - Falls back to US global default store links if visitor country links are unconfigured.
 - **Interactive Tabs:**
-  - **Overview:** Engaging HTML summary of the device with modern typography.
+  - **Overview:** Engaging HTML summary of the device with modern typography and R2-hosted poster media.
   - **Detailed Specs:** Grouped specs (Display, Platform, Camera, Battery, Connectivity).
   - **Expert Ratings:** Ratings breakdown across Design, Display, Performance, Camera, and Battery.
 
@@ -145,7 +148,7 @@ Access the admin suite at `/dashboard` (authentication required).
 ### 2.3 Dynamic Attributes, Groups, Brands, Filters & Affiliate Countries
 - **Attributes (`/dashboard/phones/attributes`):** Define dynamic technical specification keys (e.g. `Processor`, `Battery Capacity`). ContentWriters can add attributes and terms; Admins can edit, reorder, or delete.
 - **Groups (`/dashboard/phones/groups`):** Organize attributes into logical sections (`Display`, `Platform`, `Camera`, `Battery`).
-- **Brands (`/dashboard/phones/brands`):** Manage manufacturer listings and logos.
+- **Brands (`/dashboard/phones/brands`):** Manage manufacturer listings, H1 headers, brand description SEO copy, and logos.
 - **Filters (`/dashboard/phones/filters`):** Configure which attributes appear in the `/phones` page sidebar filter widget. Drag-and-drop to reorder.
 - **Rating Bars (`/dashboard/phones/rating-bars`):** Define custom scoring criteria for device expert ratings.
 - **Affiliate Countries (`/dashboard/phones/affiliate-country`):** Configure target country markets, currency symbols, flag emojis, and default retailer templates. Toggle active status and set global default market.

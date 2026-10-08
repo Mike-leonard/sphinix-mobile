@@ -35,14 +35,15 @@ Sphinix Mobile is designed as a consumer-facing smartphone research platform.
 Users can:
 
 - Browse the latest smartphones from multiple manufacturers.
+- Explore dedicated **Brand Landing Hubs** (`/phones/[brandSlug]`) featuring manufacturer intros, H1 headers, and brand device lineups.
 - Search by device name or brand.
 - Filter devices using configurable technical attributes such as price, RAM, battery capacity, display type, and operating system.
-- Switch between **Grid View** and **List View**.
+- Switch between **Grid View** and **List View** with layout preference saved via cookies.
 - Open a dedicated device page with a quick summary, detailed specifications, ratings, and purchase links.
 
 ### Device comparison
 
-Users can select devices from the catalog and manage them through a floating comparison drawer. The comparison page presents up to **three devices** side-by-side and highlights differences across specifications such as display, chipset, cameras, battery, and expert ratings.
+Users can select devices from the catalog and manage them through a floating comparison drawer. The comparison page (`/compare/[device1]-vs-[device2]`) presents devices side-by-side with canonical permalinks and highlights differences across specifications such as display, chipset, cameras, battery, and expert ratings.
 
 ### Technology blog
 
@@ -100,7 +101,7 @@ This separation keeps database access out of UI components and makes application
 
 ## User Experience — Screenshots
 
-The public interface follows a mobile-first responsive design, with light/dark themes, reusable Shadcn/Radix UI primitives, premium card styling, glassmorphism-inspired surfaces, and route-specific shimmer loading states designed to reduce perceived layout shift.
+The public interface follows a mobile-first responsive design, with light/dark themes, reusable Shadcn/Radix UI primitives, premium card styling, glassmorphism-inspired surfaces, and an elegant non-blocking top progress bar (`NextTopLoader`) that eliminates disruptive full-page skeleton replacement.
 
 ### Home page
 
@@ -117,9 +118,9 @@ The catalog supports search, brand filtering, configurable technical filters, so
 
 ---
 
-### Device comparison — `/comparisons`
+### Device comparison — `/compare`
 
-Users add devices to a comparison drawer and then open the dedicated comparison page to review the selected devices side-by-side.
+Users add devices to a comparison drawer and then open the dedicated comparison route (`/compare/<device1>-vs-<device2>`) to review the selected devices side-by-side with canonical permalinks.
 
 ![Sphinix Mobile comparison page](docs/s-shot/comparison-route.gif)
 
@@ -376,7 +377,7 @@ The settings model also supports analytics, localization, comments, social links
 | 🚀 Server Actions for most mutations and server-side operations             | 🤖 Cloudflare Turnstile on authentication forms             |
 | 🔗 Specialized Route Handlers for OAuth callbacks and backup downloads      | ⏱️ Rate-limit configuration                                 |
 | ⚡ `unstable_cache`, `revalidateTag`, and `revalidatePath` for cache control | 🗑️ Published-content trash protection                      |
-| 💀 Route-specific `loading.js` skeletons                                    | 🧼 HTML sanitization using DOMPurify                        |
+| 🚀 Non-blocking top progress bar (`NextTopLoader`)                          | 🧼 HTML sanitization using DOMPurify                        |
 | 🚨 Global and dashboard error boundaries                                    |                                                             |
 | 🔎 Custom 404 handling                                                      |                                                             |
 
@@ -387,7 +388,7 @@ The settings model also supports analytics, localization, comments, social links
 | 🎨 Shadcn/ui and Radix primitives                                                         | 📈 Publishing-trend analytics                    |
 | ✍️ Plus Jakarta Sans typography                                                           | 📝 Dynamic metadata and Open Graph configuration |
 | 🧩 Reusable orchestrator-style feature managers                                           | 🧠 Structured JSON-LD settings                   |
-| ✨ Shimmer skeletons matched to route layouts                                              | 🤖 SEO metadata generation through AI            |
+| ✨ Non-blocking top progress bar & modular skeletons                                      | 🤖 SEO metadata generation through AI            |
 | ⚠️ Custom dialogs instead of native browser confirmation flows for critical admin actions |                                                  |
 
 ---
@@ -402,12 +403,14 @@ The settings model also supports analytics, localization, comments, social links
 - **Tailwind CSS v4**
 - **shadcn/ui / Radix UI**
 - **next-themes**
+- **nextjs-toploader** & **nprogress** — Smooth, non-blocking top progress indicator
 - **lucide-react**
 
 ### Backend & Data
 
 - **PostgreSQL** via Supabase
 - **Prisma ORM**
+- **Cloudflare R2** via AWS SDK S3Client — High-speed object storage for device gallery images and description posters
 - Next.js caching with `unstable_cache`, `revalidateTag`, and `revalidatePath`
 
 ### Integrations
@@ -416,6 +419,7 @@ The settings model also supports analytics, localization, comments, social links
 - **Cloudflare Turnstile**
 - **Tiptap** rich-text editor
 - **Recharts**
+- **Nodemailer** — Transactional SMTP email handling
 - **Google Analytics Data API**
 - **Google Search Console API**
 - **Jina Reader API**
@@ -583,7 +587,7 @@ sphinix-mobile/
 └── provider/               # Application providers
 ```
 
-The repository also includes dedicated configuration, scripts, testing setup, and deployment assets.
+The repository also includes dedicated configuration, testing setup, and deployment assets.
 
 ---
 
@@ -616,6 +620,7 @@ The project includes dedicated documentation for the major engineering areas:
 | [`query_logic.md`](docs/query_logic.md) | Query abstraction, caching and data fetching |
 | [`lib_functions.md`](docs/lib_functions.md) | Shared helpers and utility modules |
 | [`components-type.md`](docs/components-type.md) | Server/Client component hierarchy |
+| [`rbac.md`](docs/rbac.md) | Role-Based Access Control and permission matrix |
 | [`next-features.md`](docs/next-features.md) | Completed work and future roadmap |
 | [`toolstack.md`](docs/toolstack.md) | Frameworks, libraries and environment |
 

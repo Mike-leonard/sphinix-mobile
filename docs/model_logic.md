@@ -32,7 +32,7 @@ Database persistence is managed via **Prisma ORM** connecting to a PostgreSQL da
     *   `ai`: Json? (AI feature toggles, active provider, model name, API key, prompt configuration)
     *   `recaptcha`: Json? (Turnstile / reCAPTCHA configuration)
     *   `backups`: Json? (Backup frequency and logs)
-    *   `smtp`: Json? (Email service configuration)
+    *   `smtp`: Json? (Email service configuration for Nodemailer)
     *   `updatedAt`: DateTime (`@updatedAt`)
 
 ---
@@ -55,16 +55,65 @@ Database persistence is managed via **Prisma ORM** connecting to a PostgreSQL da
 ---
 
 ### Model: `User` (Table: `User`)
-*   **Description:** Manages user profiles, credentials, role-based access control, and Supabase auth sync.
+*   **Description:** Manages user profiles, credentials, role-based access control, and Supabase auth synchronization.
+*   **Enums:** `UserRole` (`Normal`, `Admin`, `Moderator`, `ContentWriter`)
 *   **Fields:**
     *   `id`: String (Primary Key, UUID or Supabase Auth ID)
     *   `email`: String (Unique)
-    *   `password`: String? (Hashed password for local credentials)
     *   `name`: String
-    *   `role`: String (Default: `"User"`, options: `"Admin"`, `"Moderator"`, `"ContentWriter"`, `"User"`)
+    *   `role`: UserRole Enum (Default: `Normal`)
     *   `emailVerified`: Boolean (Default: `false`)
-    *   `image`: String?
+    *   `createdAt`: DateTime (`@default(now())`)
+    *   `modifiedAt`: DateTime (`@updatedAt`)
+
+---
+
+### Model: `DeviceBrand` (Table: `DeviceBrand`)
+*   **Description:** Smartphone manufacturer database supporting dedicated SEO landing hubs (`/phones/[brandSlug]`).
+*   **Fields:**
+    *   `id`: Int (Primary Key, `autoincrement()`)
+    *   `name`: String (Unique brand name e.g. `"Samsung"`, `"Apple"`, `"Xiaomi"`)
+    *   `slug`: String? (Unique URL slug e.g. `"samsung"`, `"apple"`)
+    *   `h1`: String? (Custom SEO H1 header e.g. `"Samsung Phones & Galaxy Specifications"`)
+    *   `intro`: String? (Rich intro paragraph and buyer guidance text)
+    *   `devices`: Device[] (Relation to `Device` model)
     *   `createdAt`, `updatedAt`: DateTime
+
+---
+
+### Model: `Device` (Table: `Device`)
+*   **Description:** Smartphone catalog database. Primary key `id` string serves as the permanent URL slug (`/phones/[brandSlug]/[deviceSlug]`). Includes indexed columns for fast faceted catalog searches and comprehensive JSON payloads for specs and media.
+*   **Fields:**
+    *   `id`: String (Primary Key / URL Slug). Generated upon creation or duplication, and remains permanent even if the device title is updated later to prevent broken SEO URLs.
+    *   `name`: String (Model name e.g. `"Samsung Galaxy S26 Ultra"`)
+    *   `brandName`: String (`@map("brand")`, Foreign Key referencing `DeviceBrand.name`)
+    *   `deviceBrand`: Relation to `DeviceBrand` (`onDelete: Cascade`)
+    *   `price`: String (e.g. `"$1,199"`)
+    *   `rating`: Float (Default: `0`)
+    *   `isNew`: Boolean (Default: `false`)
+    *   `isTopRated`: Boolean (Default: `false`)
+    *   `status`: StatusType Enum (`DRAFT`, `PUBLISHED`, `TRASHED`)
+    *   **Extracted Hardware Columns for High-Speed Filtering:**
+        *   `batteryMah`: Int? (e.g. `5000`)
+        *   `cameraMainMp`: Int? (e.g. `200`)
+        *   `displaySize`: Float? (e.g. `6.8`)
+        *   `ramMinGb`: Int? (e.g. `12`)
+        *   `ramMaxGb`: Int? (e.g. `16`)
+        *   `storageOptionsGb`: Int[] (e.g. `[256, 512, 1024]`)
+        *   `chipset`: String? (e.g. `"Snapdragon 8 Gen 5"`)
+        *   `os`: String? (e.g. `"Android 16"`)
+        *   `bluetoothVersion`: String? (e.g. `"5.4"`)
+        *   `wifiVersion`: String? (e.g. `"Wi-Fi 7"`)
+        *   `hasNfc`: Boolean?
+    *   `specs`: Json (Comprehensive payload housing `quickSpecs`, `detailedSpecs`, `description` with Cloudflare R2 poster links, `expertRatings`, 4-angle `images`, `imageAlts`, `affiliates`, `allowReviews`, and `seo` metadata).
+    *   `createdAt`, `updatedAt`: DateTime
+*   **Composite Performance Indexes:**
+    *   `@@index([status, createdAt])`
+    *   `@@index([status, brandName, createdAt])`
+    *   `@@index([status, batteryMah])`
+    *   `@@index([status, displaySize])`
+    *   `@@index([status, cameraMainMp])`
+    *   `@@index([status, ramMinGb, ramMaxGb])`
 
 ---
 
@@ -81,35 +130,17 @@ Database persistence is managed via **Prisma ORM** connecting to a PostgreSQL da
     *   `categoryId`: Int? (Foreign Key to `BlogCategory`)
     *   `color`: String?
     *   `image`: String?
-    *   `content`: String (HTML content output from Tiptap editor)
+    *   `content`: String (HTML content output from Tiptap editor with Cloudflare R2 media links)
     *   `status`: StatusType Enum (`DRAFT`, `PUBLISHED`, `TRASHED`)
     *   `seo`: Json? (`metaTitle`, `metaDescription`, `keywords`)
     *   `createdAt`, `updatedAt`: DateTime
+    *   `@@index([status])`
 
 ---
 
-### Model: `Device` (Table: `Device`)
-*   **Description:** Smartphone catalog database. Primary key `id` string serves as the permanent URL slug (`/phones/[brandSlug]/[deviceSlug]`).
-*   **Fields:**
-    *   `id`: String (Primary Key / URL Slug). Generated upon creation or duplication, and remains permanent even if the device title is updated later to prevent broken URLs.
-    *   `name`: String
-    *   `brandName`: String (`@map("brand")`, Foreign Key referencing `DeviceBrand.name`)
-    *   `deviceBrand`: Relation to `DeviceBrand` (onDelete: Cascade)
-    *   `price`: String
-    *   `rating`: Float (Default: `0`)
-    *   `isNew`: Boolean (Default: `false`)
-    *   `isTopRated`: Boolean (Default: `false`)
-    *   `status`: StatusType Enum (`DRAFT`, `PUBLISHED`, `TRASHED`)
-    *   `specs`: Json (Comprehensive structured payload housing quick specs, grouped spec arrays, description overview, expertRatings, gallery images, imageAlts, allowReviews, international affiliates, and SEO metadata).
-    *   *Note on Pruned Fields:* The legacy `imageColor` / `cardGradient` column was pruned from the schema in favor of unified neutral gradients that dynamically adapt to light/dark themes.
-    *   `createdAt`, `updatedAt`: DateTime
-
----
-
-### Models: `DeviceAttribute`, `DeviceGroup`, `DeviceBrand`, `DeviceFilter`, `RatingBar`
-*   **Description:** Normalization and configuration tables for dynamic mobile spec groups, brand listings, sidebar filters, and rating criteria.
+### Models: `DeviceAttribute`, `DeviceGroup`, `DeviceFilter`, `RatingBar`
+*   **Description:** Normalization and configuration tables for dynamic mobile spec groups, sidebar filters, and rating criteria.
 *   **Key Fields:**
-    *   `DeviceBrand`: `id` (Int PK), `name` (Unique), `slug`, `devices` (Relation).
     *   `DeviceGroup`: `id` (Int PK), `name` (Unique), `order`, `attributes` (Relation).
     *   `DeviceAttribute`: `id` (String PK), `name`, `slug` (Unique), `terms` (String[]), `group`, `groupId` (FK to `DeviceGroup`), `placeholder`, `order`.
     *   `DeviceFilter`: `id` (String PK), `title`, `attributeSlug`, `options` (String[]), `order`.
