@@ -48,12 +48,6 @@ export default async function sitemap() {
       priority: 0.85,
     },
     {
-      url: `${baseUrl}/comparisons`,
-      lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 0.85,
-    },
-    {
       url: `${baseUrl}/contact-support`,
       lastModified: new Date(),
       changeFrequency: 'monthly',
@@ -130,23 +124,28 @@ export default async function sitemap() {
       console.error('Error generating comparison sitemap routes:', e);
     }
 
-    // Dynamic published blog articles
+    // Dynamic published blog articles (deduplicated by slug)
     let blogRoutes = [];
     try {
       const publishedBlogs = await prisma.blog.findMany({
         where: { status: 'PUBLISHED' },
-        select: { id: true, title: true, updatedAt: true }
+        select: { id: true, title: true, updatedAt: true },
+        orderBy: { updatedAt: 'desc' }
       });
 
-      blogRoutes = (publishedBlogs || []).map((blog) => {
+      const seenBlogSlugs = new Set();
+      for (const blog of publishedBlogs || []) {
         const blogSlug = generateBlogSlug(blog.title) || String(blog.id);
-        return {
-          url: `${baseUrl}/blogs/${blogSlug}`,
-          lastModified: safeDate(blog.updatedAt),
-          changeFrequency: 'weekly',
-          priority: 0.7,
-        };
-      });
+        if (!seenBlogSlugs.has(blogSlug)) {
+          seenBlogSlugs.add(blogSlug);
+          blogRoutes.push({
+            url: `${baseUrl}/blogs/${blogSlug}`,
+            lastModified: safeDate(blog.updatedAt),
+            changeFrequency: 'weekly',
+            priority: 0.7,
+          });
+        }
+      }
     } catch (e) {
       console.error('Error generating blog sitemap routes:', e);
     }
