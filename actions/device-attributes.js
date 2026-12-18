@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { verifySession } from './auth';
+import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
 import {
   getDeviceAttributesQuery,
   createDeviceAttributeQuery,
@@ -48,11 +48,7 @@ function generateSlug(name) {
  */
 export async function createDeviceAttribute(name, groupIds = ['General'], customSlug = '') {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator', 'contentwriter'].includes(role)) {
-      return { success: false, error: 'Unauthorized.' };
-    }
+    await requireRole(ROLE_GROUPS.EDITORIAL, 'Unauthorized.');
 
     if (!name || typeof name !== 'string' || name.trim() === '') {
       return { success: false, error: 'Attribute name is required' };
@@ -80,6 +76,7 @@ export async function createDeviceAttribute(name, groupIds = ['General'], custom
     
     return { success: true, message: 'Attribute created successfully', attribute: newAttribute };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error creating attribute:', error);
     return { success: false, error: 'Failed to create attribute' };
   }
@@ -101,11 +98,7 @@ export async function createDeviceAttribute(name, groupIds = ['General'], custom
  */
 export async function updateDeviceAttribute(id, newName, newGroupIds, customSlug = '') {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. ContentWriters cannot edit attributes.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. ContentWriters cannot edit attributes.');
 
     if (!newName || typeof newName !== 'string' || newName.trim() === '') {
       return { success: false, error: 'New attribute name is required' };
@@ -136,6 +129,7 @@ export async function updateDeviceAttribute(id, newName, newGroupIds, customSlug
     
     return { success: true, message: 'Attribute updated successfully' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error updating attribute:', error);
     return { success: false, error: 'Failed to update attribute' };
   }
@@ -154,11 +148,7 @@ export async function updateDeviceAttribute(id, newName, newGroupIds, customSlug
  */
 export async function deleteDeviceAttribute(id) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. ContentWriters cannot delete attributes.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. ContentWriters cannot delete attributes.');
 
     await deleteDeviceAttributeQuery(id);
     
@@ -166,6 +156,7 @@ export async function deleteDeviceAttribute(id) {
     
     return { success: true, message: 'Attribute deleted successfully' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error deleting attribute:', error);
     return { success: false, error: 'Failed to delete attribute' };
   }
@@ -185,11 +176,7 @@ export async function deleteDeviceAttribute(id) {
  */
 export async function addAttributeTerm(attributeId, term) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator', 'contentwriter'].includes(role)) {
-      return { success: false, error: 'Unauthorized.' };
-    }
+    await requireRole(ROLE_GROUPS.EDITORIAL, 'Unauthorized.');
 
     if (!term || typeof term !== 'string' || term.trim() === '') {
       return { success: false, error: 'Term is required' };
@@ -216,6 +203,7 @@ export async function addAttributeTerm(attributeId, term) {
     
     return { success: true, message: 'Term added successfully' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error adding term:', error);
     return { success: false, error: 'Failed to add term' };
   }
@@ -235,11 +223,7 @@ export async function addAttributeTerm(attributeId, term) {
  */
 export async function deleteAttributeTerm(attributeId, term) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. ContentWriters cannot delete terms.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. ContentWriters cannot delete terms.');
 
     const attributes = await getDeviceAttributes();
     
@@ -256,6 +240,7 @@ export async function deleteAttributeTerm(attributeId, term) {
     
     return { success: true, message: 'Term deleted successfully' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error deleting term:', error);
     return { success: false, error: 'Failed to delete term' };
   }
@@ -275,17 +260,14 @@ export async function deleteAttributeTerm(attributeId, term) {
  */
 export async function reassignAttributeGroup(oldGroup, newGroup) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. ContentWriters cannot reassign attribute groups.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. ContentWriters cannot reassign attribute groups.');
 
     await reassignAttributeGroupQuery(oldGroup, newGroup);
     revalidatePath('/dashboard/phones/attributes');
     
     return { success: true };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error reassinging attribute group:', error);
     return { success: false, error: 'Failed to reassign attribute group' };
   }
@@ -304,11 +286,7 @@ export async function reassignAttributeGroup(oldGroup, newGroup) {
  */
 export async function reorderDeviceAttributes(orderedIds) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. ContentWriters cannot reorder attributes.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. ContentWriters cannot reorder attributes.');
     
     if (!Array.isArray(orderedIds)) {
       throw new Error('orderedIds must be an array');

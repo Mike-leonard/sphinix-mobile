@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { verifySession } from './auth';
+import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
 import { 
   getAllBlogs, 
   getBlogById as getBlogByIdQuery, 
@@ -31,8 +31,7 @@ import {
  */
 export async function allBlogs() {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
     const blogs = await getAllBlogs();
     return blogs;
   } catch (error) {
@@ -120,8 +119,7 @@ export async function blogCategoryCounts() {
  */
 export async function getBlogBySlug(slug) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
     return await getBlogBySlugQuery(slug);
   } catch (error) {
     console.error('Error fetching blog by slug:', error);
@@ -223,8 +221,7 @@ export async function getRelatedBlogs(currentBlog, limit = 3) {
  */
 export async function getBlogById(id) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
     const blog = await getBlogByIdQuery(id);
     return blog;
   } catch (error) {
@@ -246,8 +243,7 @@ export async function getBlogById(id) {
  */
 export async function createBlog(formData) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     const date = new Date().toLocaleDateString('en-US', {
       month: 'short',
@@ -304,8 +300,7 @@ export async function createBlog(formData) {
  */
 export async function updateBlog(id, formData) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     const data = {};
     if (formData.title !== undefined) data.title = formData.title;
@@ -345,8 +340,7 @@ export async function updateBlog(id, formData) {
  */
 export async function trashBlog(id) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     await updateBlogById(id, { status: 'trash' });
 
@@ -373,8 +367,7 @@ export async function trashBlog(id) {
  */
 export async function restoreBlog(id) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     await updateBlogById(id, { status: 'draft' });
 
@@ -401,11 +394,10 @@ export async function restoreBlog(id) {
  */
 export async function deleteBlog(id) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. ContentWriters cannot delete blogs permanently.' };
-    }
+    await requireRole(
+      ROLE_GROUPS.ADMIN_OR_MODERATOR,
+      'Unauthorized. ContentWriters cannot delete blogs permanently.'
+    );
 
     await deleteBlogById(id);
 
@@ -435,8 +427,7 @@ export const permanentlyDeleteBlog = deleteBlog;
  */
 export async function updateBlogCategoryAction(oldCategory, newCategory) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     await updateBlogCategory(oldCategory, newCategory);
 
@@ -462,8 +453,7 @@ export const reassignCategory = updateBlogCategoryAction;
  */
 export async function duplicateBlog(id) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    const user = await requireRole(ROLE_GROUPS.EDITORIAL);
 
     const original = await getBlogById(id);
     if (!original) throw new Error('Original blog post not found');

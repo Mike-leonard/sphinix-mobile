@@ -2,7 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import InFeedAd from '@/components/ads/InFeedAd';
-import DOMPurify from 'isomorphic-dompurify';
+import { sanitizeRichHtml } from '@/lib/security/sanitize';
 
 export default function BlogContent({ blog }) {
   return (
@@ -13,7 +13,7 @@ export default function BlogContent({ blog }) {
         </p>
 
         {blog.content ? (
-          <div className="prose prose-sm sm:prose-base dark:prose-invert max-w-none" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(blog.content) }} />
+          <div className="prose prose-sm sm:prose-base dark:prose-invert max-w-none" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(blog.content) }} />
         ) : (
           <>
             <p>

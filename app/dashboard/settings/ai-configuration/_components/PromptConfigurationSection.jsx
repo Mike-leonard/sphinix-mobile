@@ -36,20 +36,27 @@ export default function PromptConfigurationSection({ aiConfig, setAiConfig, envM
           <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
             {aiConfig.provider === 'ollama' ? 'Ollama API Key / Host' : 'API Key'}
           </label>
-          {isEnvConfigured && (
+          {isEnvConfigured ? (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
               <ShieldCheck className="w-3.5 h-3.5" />
-              Prefilled from .env ({envVarName})
+              Configured in .env ({envVarName})
             </span>
-          )}
+          ) : envMeta?.apiKeyConfigured ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Configured ({envMeta.apiKeyMasked || '••••'})
+            </span>
+          ) : null}
         </div>
 
         <input
           type="password"
           placeholder={
-            isEnvConfigured 
-              ? `Using ${envVarName} from environment (.env)`
-              : (aiConfig.provider === 'ollama' ? 'Enter API Key for Web Ollama, or custom URL...' : `Enter your ${aiConfig.provider} API key...`)
+            isEnvConfigured
+              ? `Using ${envVarName} from .env — enter a new key to override`
+              : envMeta?.apiKeyConfigured
+                ? `Configured (${envMeta.apiKeyMasked || '••••'}) — leave blank to keep current`
+                : (aiConfig.provider === 'ollama' ? 'Enter API Key for Web Ollama, or custom URL...' : `Enter your ${aiConfig.provider} API key...`)
           }
           value={aiConfig.apiKey || ''}
           onChange={e => setAiConfig({ ...aiConfig, apiKey: e.target.value })}

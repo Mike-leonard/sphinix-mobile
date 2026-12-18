@@ -1,6 +1,7 @@
 import React from 'react';
 import { Star, StarHalf, Battery, Phone, Camera, Wifi, PenTool, MonitorSmartphone, Sparkles, Music, Zap, Smile } from 'lucide-react';
 import { getDeviceQuickSpecs } from '@/lib/devices/spec-normalizer';
+import { sanitizeRichHtml } from '@/lib/security/sanitize';
 
 const iconMap = {
   'battery': Battery,
@@ -45,9 +46,10 @@ export default function DeviceDescription({ device, ratingBars = [] }) {
 
   const formattedDescription = React.useMemo(() => {
     if (!device.description) return '';
-    return device.description
+    const withVideoAttrs = device.description
       .replace(/<video([^>]*)controls(=["']?[^"'\s>]*["']?)?([^>]*)>/gi, '<video$1$3>')
-      .replace(/<video/gi, '<video autoplay loop muted playsinline pointer-events-none');
+      .replace(/<video(?=\s|>)/gi, '<video autoplay loop muted playsinline');
+    return sanitizeRichHtml(withVideoAttrs, { allowVideo: true });
   }, [device.description]);
 
   return (

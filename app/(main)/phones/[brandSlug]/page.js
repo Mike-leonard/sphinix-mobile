@@ -11,6 +11,7 @@ import { getDeviceFilters } from '@/actions/device-filters';
 import { publishedDevices, publishedDevicesCount, getDeviceViewMode } from '@/actions/devices';
 import { getSettings } from '@/actions/settings';
 import { rawOrigin } from '@/lib/utils';
+import { serializeJsonLd } from '@/lib/security/sanitize';
 import { getBrandSeoContent } from '@/lib/devices/brandSeoContent';
 
 /**
@@ -156,7 +157,7 @@ export default async function BrandLandingPage({ params, searchParams }) {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
 
       <div className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">

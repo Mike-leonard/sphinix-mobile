@@ -1,4 +1,5 @@
 import React from 'react';
+import { serializeJsonLd } from '@/lib/security/sanitize';
 
 export function isSameJson(str1, str2) {
   if (!str1 || !str2) return false;
@@ -47,18 +48,21 @@ export function StructuredData({ settings }) {
     }
   }
 
+  const safeGlobalJsonLd = serializeJsonLd(globalData);
+  const safeHomeJsonLd = shouldRenderHome ? serializeJsonLd(homeData) : '';
+
   return (
     <>
-      {globalData && (
+      {safeGlobalJsonLd && (
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: globalData }}
+          dangerouslySetInnerHTML={{ __html: safeGlobalJsonLd }}
         />
       )}
-      {shouldRenderHome && (
+      {safeHomeJsonLd && (
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: homeData }}
+          dangerouslySetInnerHTML={{ __html: safeHomeJsonLd }}
         />
       )}
     </>

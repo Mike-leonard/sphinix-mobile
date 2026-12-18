@@ -9,6 +9,7 @@ import ComparisonHeader from '../_components/ComparisonHeader';
 import ComparisonBody from '../_components/ComparisonBody';
 import ComparisonBreadcrumb from '../_components/ComparisonBreadcrumb';
 import RightSidebar from '@/components/sidebar/RightSidebar';
+import { serializeJsonLd } from '@/lib/security/sanitize';
 
 /**
  * Dynamic SEO Metadata for Device Comparisons
@@ -190,7 +191,7 @@ export default async function ComparePage({ params, searchParams }) {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
 
       <div className="max-w-[1400px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12 relative flex-1">

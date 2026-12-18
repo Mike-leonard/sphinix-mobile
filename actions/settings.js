@@ -1,152 +1,96 @@
 'use server';
 
-import { revalidateTag, revalidatePath, unstable_cache } from 'next/cache';
-import { verifySession } from './auth';
-import { getSettingsRow, updateSettingsRow } from '@/queries/settings';
+import { revalidateTag, revalidatePath } from 'next/cache';
+import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
+import { updateSettingsRow } from '@/queries/settings';
 import { defaultSettings } from '@/config/default-settings';
-import { deepMerge, getEnvKeyAvailability, ENV_VAR_NAMES } from '@/lib/settings-helpers';
-
-/**
- * Next.js Data Cache wrapper for site settings
- */
-const getCachedSettings = unstable_cache(
-  async () => {
-    try {
-      const row = await getSettingsRow();
-      if (!row) return defaultSettings;
-
-      const mergedSettings = {};
-      for (const category of Object.keys(defaultSettings)) {
-        mergedSettings[category] = deepMerge(
-          defaultSettings[category],
-          row[category] || {}
-        );
-      }
-
-      return {
-        ...mergedSettings,
-        version: row.version || 1,
-        updatedAt: row.updatedAt
-      };
-    } catch (error) {
-      console.error("Error reading site settings from database:", error);
-      return defaultSettings;
-    }
-  },
-  ['site-settings'],
-  { tags: ['site-settings'] }
-);
+import { deepMerge } from '@/lib/settings-helpers';
+import {
+  getRawServerSettings,
+  toPublicSettings,
+  toAdminSettings,
+  isPlaceholderOrEmptySecret,
+} from '@/lib/server-settings';
 
 /**
  * -----------------------------------------------------------------------------
  * SETTINGS ACTION: getSettings
  * -----------------------------------------------------------------------------
- * @description Public action: fetches deep-merged site settings (SEO, Theme, Typography, Layout, AI, Ads).
- * @why Provides global site configuration to root layouts, contexts, and components.
- * @where Called by: `context/SettingsContext.jsx`, `app/layout.js`, `actions/devices.js`, `actions/ai/blog-actions.js`
- * @security Public read access (sanitizes secret keys).
- * @returns {Promise<object>} Complete site settings object.
+ * @description Public action: fetches the explicit allow-list public site settings DTO
+ *              (SEO, Theme, Typography, Layout, Ads, Analytics IDs, Turnstile siteKey).
+ * @why Provides global site configuration to root layouts, contexts, and public pages
+ *      without ever exposing secrets (`ai.apiKey`, `recaptcha.secretKey`, `smtp.pass`, etc.).
+ * @where Called by: `context/SettingsContext.jsx`, `app/layout.js`, public pages.
+ * @security Public read access (strict allow-list; zero secrets).
+ * @returns {Promise<object>} Public site settings DTO.
  */
 export async function getSettings() {
-  const settings = await getCachedSettings();
-
-  const envKeysAvailable = getEnvKeyAvailability();
-  const activeProvider = settings.ai?.provider || 'gemini';
-  const isEnvConfigured = envKeysAvailable[activeProvider] || false;
-  const envVarName = ENV_VAR_NAMES[activeProvider] || null;
-
-  return {
-    ...settings,
-    ai: {
-      ...settings.ai,
-      envKeysAvailable,
-      isEnvConfigured,
-      envVarName
-    }
-  };
+  const rawSettings = await getRawServerSettings();
+  return toPublicSettings(rawSettings);
 }
 
 /**
  * -----------------------------------------------------------------------------
  * SETTINGS ACTION: getResolvedSettings
  * -----------------------------------------------------------------------------
- * @description Admin action: resolves settings with unmasked secrets injected from `.env` (API Keys, SMTP passwords).
- * @why Pre-populates administrative configuration forms in the dashboard where secret keys are edited.
- * @where Called by: `app/dashboard/settings/ai/page.js`, `app/dashboard/settings/security/page.js`
- * @security Restricted strictly to Admin role (`verifySession()`).
- * @returns {Promise<object>} Settings object containing resolved secret strings.
+ * @description Admin-only action: returns full dashboard settings with masked secret metadata
+ *              (`*Configured`, `*Masked`, `*Source`). Raw secret strings are never returned to the browser.
+ * @why Populates administrative configuration forms in the dashboard safely.
+ * @where Called by: `app/dashboard/settings/ai-configuration`, `security`, `smtp-email`.
+ * @security Restricted strictly to Admin role (`requireRole(ROLE_GROUPS.ADMIN_ONLY)`).
+ * @returns {Promise<object>} Admin settings DTO with masked secrets.
  */
 export async function getResolvedSettings() {
-  const session = await verifySession();
-  if (!session || !['Admin', 'Moderator'].includes(session.role)) {
-    throw new Error('Unauthorized. Admin or Moderator access required.');
-  }
-
-  const settings = await getSettings();
-
-  // Resolve Provider API Key
-  let resolvedApiKey = settings.ai?.apiKey || "";
-  const provider = settings.ai?.provider || "gemini";
-  if (provider === 'gemini') resolvedApiKey = process.env.GEMINI_API_KEY || resolvedApiKey;
-  else if (provider === 'openai') resolvedApiKey = process.env.CHAT_GPT_API_KEY || resolvedApiKey;
-  else if (provider === 'anthropic') resolvedApiKey = process.env.CLAUDE_API_KEY || resolvedApiKey;
-  else if (provider === 'openrouter') resolvedApiKey = process.env.OPEN_ROUTER_API_KEY || resolvedApiKey;
-  else if (provider === 'kilo') resolvedApiKey = process.env.KILO_CODE_API_KEY || resolvedApiKey;
-  else if (provider === 'ollama') resolvedApiKey = process.env.OLLAMA_API_KEY || resolvedApiKey;
-
-  return {
-    ...settings,
-    ai: {
-      ...settings.ai,
-      apiKey: resolvedApiKey
-    },
-    recaptcha: {
-      ...settings.recaptcha,
-      siteKey: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || settings.recaptcha?.siteKey || "",
-      secretKey: process.env.NEXT_PUBLIC_TURNSTILE_SITE_SECRECT || settings.recaptcha?.secretKey || ""
-    },
-    smtp: {
-      host: process.env.SMTP_HOST || settings.smtp?.host || "smtp.gmail.com",
-      port: process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT, 10) : (settings.smtp?.port || 587),
-      user: process.env.SMTP_USER || settings.smtp?.user || "",
-      pass: process.env.SMTP_PASS || settings.smtp?.pass || "",
-      from: process.env.SMTP_FROM || settings.smtp?.from || "",
-      receiverEmail: process.env.CONTACT_RECEIVER_EMAIL || settings.smtp?.receiverEmail || ""
-    }
-  };
+  await requireRole(ROLE_GROUPS.ADMIN_ONLY, 'Unauthorized. Admin access required.');
+  const rawSettings = await getRawServerSettings();
+  return toAdminSettings(rawSettings);
 }
 
 /**
  * -----------------------------------------------------------------------------
  * SETTINGS ACTION: updateSettings
  * -----------------------------------------------------------------------------
- * @description Admin action: updates site settings in PostgreSQL and invalidates Next.js data cache (`revalidateTag('site-settings')`).
- * @why Saves updated settings categories and applies design/configuration changes immediately.
- * @where Called by: Category-specific update helpers below.
- * @security Restricted strictly to Admin role (`verifySession()`).
+ * @description Admin-only action: updates site settings in PostgreSQL and invalidates cache.
+ *              Preserves stored secrets (`ai.apiKey`, `recaptcha.secretKey`, `smtp.pass`) when
+ *              incoming form fields are blank or contain masked placeholders (`••••...`).
+ * @why Saves updated settings categories safely without accidental secret erasure.
+ * @where Called by: Dashboard settings forms and section helper actions below.
+ * @security Restricted strictly to Admin role (`requireRole(ROLE_GROUPS.ADMIN_ONLY)`).
  * @param {object} newSettings - Object containing section payload to update.
  * @returns {Promise<{ success: boolean, error?: string }>}
  */
 export async function updateSettings(newSettings) {
   try {
-    const session = await verifySession();
-    if (!session || !['Admin', 'Moderator'].includes(session.role)) {
-      return { success: false, error: 'Unauthorized. Admin or Moderator access required.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_ONLY, 'Unauthorized. Admin access required.');
 
     if (!newSettings || typeof newSettings !== 'object') {
       return { success: false, error: 'Invalid settings payload.' };
     }
 
-    const currentSettings = await getSettings();
+    const currentSettings = await getRawServerSettings();
     const updatePayload = {};
 
     for (const key of Object.keys(newSettings)) {
       if (key in defaultSettings) {
-        if (typeof newSettings[key] === 'object' && newSettings[key] !== null && !Array.isArray(newSettings[key])) {
-          updatePayload[key] = deepMerge(currentSettings[key] || defaultSettings[key], newSettings[key]);
+        const incomingVal = newSettings[key];
+        if (typeof incomingVal === 'object' && incomingVal !== null && !Array.isArray(incomingVal)) {
+          const sanitizedIncoming = { ...incomingVal };
+
+          // Never overwrite existing stored secrets with blank or masked placeholders
+          if (key === 'ai' && isPlaceholderOrEmptySecret(sanitizedIncoming.apiKey)) {
+            delete sanitizedIncoming.apiKey;
+          }
+          if (key === 'recaptcha' && isPlaceholderOrEmptySecret(sanitizedIncoming.secretKey)) {
+            delete sanitizedIncoming.secretKey;
+          }
+          if (key === 'smtp' && isPlaceholderOrEmptySecret(sanitizedIncoming.pass)) {
+            delete sanitizedIncoming.pass;
+          }
+
+          const baseSection = deepMerge(defaultSettings[key], currentSettings[key] || {});
+          updatePayload[key] = deepMerge(baseSection, sanitizedIncoming);
         } else {
-          updatePayload[key] = newSettings[key];
+          updatePayload[key] = incomingVal;
         }
       }
     }
@@ -162,8 +106,11 @@ export async function updateSettings(newSettings) {
 
     return { success: true };
   } catch (error) {
-    console.error("Error saving site settings to database:", error);
-    return { success: false, error: "Failed to save settings." };
+    if (error?.name === 'AuthorizationError') {
+      return { success: false, error: error.message };
+    }
+    console.error('Error saving site settings to database:', error);
+    return { success: false, error: 'Failed to save settings.' };
   }
 }
 

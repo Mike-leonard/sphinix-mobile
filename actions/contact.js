@@ -1,16 +1,41 @@
 'use server';
 
+import { headers } from 'next/headers';
 import { sendSupportEmail } from '@/lib/mail/smtp';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { verifyTurnstileToken } from '@/lib/security/turnstile';
+
+/**
+ * Extracts the client IP address from reverse-proxy / Cloudflare headers.
+ */
+async function getClientIp() {
+  try {
+    const headerList = await headers();
+    const cfIp = headerList.get('cf-connecting-ip');
+    if (cfIp) return cfIp.trim();
+
+    const forwarded = headerList.get('x-forwarded-for');
+    if (forwarded) {
+      const first = forwarded.split(',')[0]?.trim();
+      if (first) return first;
+    }
+
+    const realIp = headerList.get('x-real-ip');
+    if (realIp) return realIp.trim();
+  } catch {
+    // Non-request context fallback
+  }
+  return 'unknown';
+}
 
 /**
  * -----------------------------------------------------------------------------
  * CONTACT ACTION: submitContactForm
  * -----------------------------------------------------------------------------
- * @description Validates, rate-limits, and dispatches customer support messages via SMTP mailer.
- * @why Handles user inquiries, bug reports, and business contact submissions from the public website.
- * @where Called by: `app/(main)/contact/page.js`
- * @security Rate-limited (max 5/10 min) + Cloudflare Turnstile captcha token check.
+ * @description Validates, IP-rate-limits, verifies Cloudflare Turnstile server-side,
+ *              and dispatches customer support messages via SMTP mailer.
+ * @where Called by: `app/(main)/contact-support/_components/ContactForm.jsx`
+ * @security IP rate-limited (max 5/10 min) + server-side Turnstile siteverify + honest SMTP error reporting.
  * @param {object} formData - { name, email, subject, category, message, turnstileToken }
  * @returns {Promise<{ success: boolean, message: string }>}
  */
@@ -22,40 +47,63 @@ export async function submitContactForm(formData) {
       return { success: false, message: 'Please fill in all required fields.' };
     }
 
+    const trimmedName = String(name).trim();
+    const trimmedEmail = String(email).trim();
+    const trimmedSubject = subject ? String(subject).trim() : '';
+    const trimmedCategory = category ? String(category).trim() : 'General Enquiry';
+    const trimmedMessage = String(message).trim();
+
+    if (!trimmedName || !trimmedEmail || !trimmedMessage) {
+      return { success: false, message: 'Please fill in all required fields.' };
+    }
+
+    if (trimmedName.length > 120 || trimmedEmail.length > 254 || trimmedSubject.length > 200 || trimmedMessage.length > 5000) {
+      return { success: false, message: 'One or more fields exceed the maximum allowed length.' };
+    }
+
     if (!turnstileToken) {
       return { success: false, message: 'Captcha verification failed. Please complete the captcha.' };
     }
 
     // Basic email format check
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    if (!emailRegex.test(trimmedEmail)) {
       return { success: false, message: 'Please provide a valid email address.' };
     }
 
-    // Rate limiting (max 5 contact requests per 10 minutes per IP/email)
-    const limitResult = checkRateLimit(`contact-${email.toLowerCase()}`, 5, 10);
+    // Rate limiting by client IP (max 5 contact requests per 10 minutes per IP)
+    const clientIp = await getClientIp();
+    const limitResult = checkRateLimit(`contact-ip:${clientIp}`, 5, 10);
     if (!limitResult.success) {
       return { success: false, message: 'Too many submissions. Please wait a few minutes before trying again.' };
     }
 
-    // Attempt to send email via SMTP if configured
+    // Verify Cloudflare Turnstile token server-side
+    const captchaCheck = await verifyTurnstileToken(turnstileToken, clientIp);
+    if (!captchaCheck.success) {
+      return { success: false, message: 'Captcha verification failed. Please refresh and try again.' };
+    }
+
+    // Deliver email via SMTP; surface failures so messages are never silently dropped
     try {
       await sendSupportEmail({
-        name,
-        email,
-        category: category || 'General Enquiry',
-        subject: subject || '',
-        message,
+        name: trimmedName,
+        email: trimmedEmail,
+        category: trimmedCategory,
+        subject: trimmedSubject,
+        message: trimmedMessage,
       });
-      console.log(`[CONTACT SUPPORT] Email successfully dispatched for ${email}`);
     } catch (smtpError) {
-      console.error('[CONTACT SUPPORT] SMTP delivery error or unconfigured transport:', smtpError.message);
-      // Even if SMTP credentials are not yet set in .env, we log the message and notify user of successful submission in dev/demo mode
+      console.error('[CONTACT SUPPORT] SMTP delivery failed:', smtpError?.code || smtpError?.message || 'Unknown error');
+      return {
+        success: false,
+        message: 'Unable to send your message right now. Please try again later.',
+      };
     }
 
     return { success: true, message: 'Thank you! Your support ticket has been submitted.' };
   } catch (error) {
-    console.error('Contact submission error:', error);
+    console.error('Contact submission error:', error?.message || error);
     return { success: false, message: 'An unexpected error occurred. Please try again later.' };
   }
 }

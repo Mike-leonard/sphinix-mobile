@@ -2,7 +2,7 @@
 
 import crypto from 'crypto';
 import { revalidatePath } from 'next/cache';
-import { verifySession } from './auth';
+import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
 import {
   getRatingBarsQuery,
   createRatingBarQuery,
@@ -43,11 +43,7 @@ export async function getRatingBars() {
  */
 export async function createRatingBar(data) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. Admin or Moderator access required.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. Admin or Moderator access required.');
 
     const bars = await getRatingBarsQuery();
     
@@ -87,11 +83,7 @@ export async function createRatingBar(data) {
  */
 export async function updateRatingBar(id, data) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. Admin or Moderator access required.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. Admin or Moderator access required.');
 
     const bars = await getRatingBarsQuery();
     const existing = bars.find(b => b.id === id);
@@ -131,11 +123,7 @@ export async function updateRatingBar(id, data) {
  */
 export async function deleteRatingBar(id) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. Admin or Moderator access required.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. Admin or Moderator access required.');
 
     await deleteRatingBarQuery(id);
     
@@ -160,11 +148,7 @@ export async function deleteRatingBar(id) {
  */
 export async function reorderRatingBars(orderedIds) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. Admin or Moderator access required.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. Admin or Moderator access required.');
 
     await reorderRatingBarsQuery(orderedIds);
     

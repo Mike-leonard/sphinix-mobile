@@ -1,11 +1,12 @@
 import React from 'react';
 import { redirect } from 'next/navigation';
 import { verifySession } from '@/actions/auth';
+import { hasAllowedRole, ROLE_GROUPS } from '@/lib/auth-guards';
 import SettingsNavList from './_components/SettingsNavList';
 
 export default async function SettingsLayout({ children }) {
   const session = await verifySession();
-  if (!session || !['Admin', 'Moderator'].includes(session.role)) {
+  if (!hasAllowedRole(session, ROLE_GROUPS.ADMIN_ONLY)) {
     redirect('/dashboard');
   }
 

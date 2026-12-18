@@ -2,8 +2,8 @@
 
 import { generateText } from '@/lib/ai/text-generator';
 import { fetchPageContentWithJina } from '@/lib/ai/jina-scraper';
-import { getSettings } from '@/actions/settings';
-import { verifySession } from '@/actions/auth';
+import { getServerAiConfig } from '@/lib/server-settings';
+import { requireAiAccess } from '@/lib/auth-guards';
 
 /**
  * -----------------------------------------------------------------------------
@@ -18,12 +18,11 @@ import { verifySession } from '@/actions/auth';
  */
 export async function generateBlogFromTitle(title) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireAiAccess('blog-title');
     if (!title || title.length > 500) throw new Error('Invalid title length');
 
-    const settings = await getSettings();
-    const system = settings?.ai?.systemPrompt || `You are an expert tech blog writer for Sphinix Mobile, a premium smartphone and tech review site.`;
+    const aiConfig = await getServerAiConfig();
+    const system = aiConfig?.systemPrompt || `You are an expert tech blog writer for Sphinix Mobile, a premium smartphone and tech review site.`;
     const prompt = `
       Write a highly engaging, structured, and informative blog post based on the following title: "${title}"
       
@@ -65,13 +64,12 @@ export async function generateBlogFromTitle(title) {
  */
 export async function generateBlogFromUrl(url) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireAiAccess('blog-url');
 
     const { title: pageTitle, text: cleanText } = await fetchPageContentWithJina(url, 20000);
 
-    const settings = await getSettings();
-    const system = settings?.ai?.systemPrompt || `You are an expert tech blog writer for Sphinix Mobile, a premium smartphone and tech review site.`;
+    const aiConfig = await getServerAiConfig();
+    const system = aiConfig?.systemPrompt || `You are an expert tech blog writer for Sphinix Mobile, a premium smartphone and tech review site.`;
     
     const prompt = `
       Rewrite the following raw article content into a highly engaging, structured, and original blog post for our tech blog.

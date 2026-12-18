@@ -11,7 +11,7 @@ test.describe('Rating Bars Manager Layout and Features', () => {
           window.turnstile = {
             render: function(element, options) {
               setTimeout(() => {
-                if (options.callback) options.callback('e2e-bypass-token');
+                if (options.callback) options.callback(${JSON.stringify(process.env.E2E_CAPTCHA_BYPASS_SECRET || '')});
               }, 100);
               return 'widget-id';
             },

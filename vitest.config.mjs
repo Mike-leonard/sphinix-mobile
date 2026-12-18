@@ -10,7 +10,7 @@ export default defineConfig({
     setupFiles: ['./vitest.setup.js'],
     exclude: ['node_modules', 'e2e'],
     alias: {
-      '@': path.resolve(__dirname, './'),
+      '@': path.resolve(import.meta.dirname, './'),
     },
   },
 })

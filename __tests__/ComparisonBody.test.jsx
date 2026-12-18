@@ -1,5 +1,9 @@
 import { render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('@/actions/device-groups', () => ({
+  getDeviceGroups: vi.fn().mockResolvedValue(['General', 'Display']),
+}));
 import ComparisonBody from '@/app/(main)/comparisons/_components/ComparisonBody';
 import { SettingsProvider } from '@/context/SettingsContext';
 

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useTransition } from 'react';
-import { getSettings, updateSettings } from '@/actions/settings';
+import { getResolvedSettings, updateSettings } from '@/actions/settings';
 import { Button } from '@/components/ui/button';
 import { Save, Sparkles, CheckCircle2, AlertCircle } from 'lucide-react';
 
@@ -21,25 +21,39 @@ export default function AiConfigurationForm() {
     temperature: 0.7,
     systemPrompt: ''
   });
-  const [envMeta, setEnvMeta] = useState({ envKeysAvailable: {}, isEnvConfigured: false, envVarName: null });
+  const [envMeta, setEnvMeta] = useState({
+    envKeysAvailable: {},
+    isEnvConfigured: false,
+    envVarName: null,
+    apiKeyConfigured: false,
+    apiKeyMasked: '',
+    apiKeySource: 'none'
+  });
 
   useEffect(() => {
     async function loadSettings() {
-      const currentSettings = await getSettings();
-      if (currentSettings?.ai) {
-        setAiConfig({
-          enableAiFeatures: currentSettings.ai.enableAiFeatures ?? true,
-          provider: currentSettings.ai.provider || 'gemini',
-          model: currentSettings.ai.model || 'gemini-3.5-flash',
-          apiKey: currentSettings.ai.apiKey || '',
-          temperature: currentSettings.ai.temperature ?? 0.7,
-          systemPrompt: currentSettings.ai.systemPrompt || ''
-        });
-        setEnvMeta({
-          envKeysAvailable: currentSettings.ai.envKeysAvailable || {},
-          isEnvConfigured: currentSettings.ai.isEnvConfigured || false,
-          envVarName: currentSettings.ai.envVarName || null
-        });
+      try {
+        const currentSettings = await getResolvedSettings();
+        if (currentSettings?.ai) {
+          setAiConfig({
+            enableAiFeatures: currentSettings.ai.enableAiFeatures ?? true,
+            provider: currentSettings.ai.provider || 'gemini',
+            model: currentSettings.ai.model || 'gemini-3.5-flash',
+            apiKey: '',
+            temperature: currentSettings.ai.temperature ?? 0.7,
+            systemPrompt: currentSettings.ai.systemPrompt || ''
+          });
+          setEnvMeta({
+            envKeysAvailable: currentSettings.ai.envKeysAvailable || {},
+            isEnvConfigured: currentSettings.ai.isEnvConfigured || false,
+            envVarName: currentSettings.ai.envVarName || null,
+            apiKeyConfigured: currentSettings.ai.apiKeyConfigured || false,
+            apiKeyMasked: currentSettings.ai.apiKeyMasked || '',
+            apiKeySource: currentSettings.ai.apiKeySource || 'none'
+          });
+        }
+      } catch (err) {
+        setMessage({ type: 'error', text: err.message || 'Admin access required to load AI configuration.' });
       }
     }
     loadSettings();
@@ -63,7 +77,9 @@ export default function AiConfigurationForm() {
   const handleSave = () => {
     setMessage({ type: '', text: '' });
     
-    if (aiConfig.enableAiFeatures && !aiConfig.apiKey) {
+    const providerHasEnv = Boolean(envMeta?.envKeysAvailable?.[aiConfig.provider]);
+    const hasExistingOrNewKey = Boolean(aiConfig.apiKey?.trim()) || envMeta.apiKeyConfigured || providerHasEnv || aiConfig.provider === 'ollama';
+    if (aiConfig.enableAiFeatures && !hasExistingOrNewKey) {
       setMessage({ type: 'error', text: 'API Key is required if AI features are enabled.' });
       return;
     }
@@ -72,6 +88,22 @@ export default function AiConfigurationForm() {
       const res = await updateSettings({ ai: aiConfig });
       if (res.success) {
         setMessage({ type: 'success', text: 'AI Configuration saved successfully!' });
+        setAiConfig(prev => ({ ...prev, apiKey: '' }));
+        try {
+          const refreshed = await getResolvedSettings();
+          if (refreshed?.ai) {
+            setEnvMeta({
+              envKeysAvailable: refreshed.ai.envKeysAvailable || {},
+              isEnvConfigured: refreshed.ai.isEnvConfigured || false,
+              envVarName: refreshed.ai.envVarName || null,
+              apiKeyConfigured: refreshed.ai.apiKeyConfigured || false,
+              apiKeyMasked: refreshed.ai.apiKeyMasked || '',
+              apiKeySource: refreshed.ai.apiKeySource || 'none'
+            });
+          }
+        } catch {
+          // ignore refresh errors
+        }
       } else {
         setMessage({ type: 'error', text: res.error || 'Failed to save settings.' });
       }

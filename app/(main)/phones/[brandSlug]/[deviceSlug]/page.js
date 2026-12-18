@@ -13,6 +13,7 @@ import RelatedDevices from './_components/RelatedDevices';
 import AdBanner from '@/components/ads/AdBanner';
 import DevicePageSidebar from './_components/DevicePageSidebar';
 import { getSuggestedComparisonsForDevice } from '@/lib/devices/comparison-helpers';
+import { serializeJsonLd } from '@/lib/security/sanitize';
 
 /**
  * Generates dynamic SEO metadata (Title, Description, OpenGraph, Twitter, Keywords) per phone route.
@@ -116,7 +117,7 @@ export default async function DeviceDetailsPage({ params }) {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
       <div className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">

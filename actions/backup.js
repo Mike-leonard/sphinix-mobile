@@ -1,6 +1,6 @@
 'use server';
 
-import { verifySession } from './auth';
+import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
 import { getSettings, updateSettings } from './settings';
 
 /**
@@ -15,10 +15,7 @@ import { getSettings, updateSettings } from './settings';
  */
 export async function createBackup() {
   try {
-    const session = await verifySession();
-    if (!session || session.role !== 'Admin') {
-      return { success: false, error: 'Unauthorized. Admin access required.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_ONLY, 'Unauthorized. Admin access required.');
 
     const settings = await getSettings();
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -31,6 +28,7 @@ export async function createBackup() {
       message: 'Backup created successfully!'
     };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Failed to create backup:', error);
     return { success: false, error: 'Failed to create backup.' };
   }
@@ -49,10 +47,7 @@ export async function createBackup() {
  */
 export async function restoreBackup(formData) {
   try {
-    const session = await verifySession();
-    if (!session || session.role !== 'Admin') {
-      return { success: false, error: 'Unauthorized. Admin access required.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_ONLY, 'Unauthorized. Admin access required.');
 
     const file = formData.get('file');
     if (!file) {
@@ -83,6 +78,7 @@ export async function restoreBackup(formData) {
 
     return { success: true, message: 'Backup restored successfully!' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Failed to restore backup:', error);
     return { success: false, error: 'Failed to restore backup.' };
   }

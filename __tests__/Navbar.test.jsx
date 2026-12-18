@@ -11,6 +11,15 @@ vi.mock('next/navigation', () => ({
 vi.mock('@teispace/next-themes', () => ({
   useTheme: () => ({ theme: 'light', setTheme: vi.fn() }),
 }));
+vi.mock('@/actions/auth', () => ({
+  logoutAction: vi.fn().mockResolvedValue({ success: true }),
+}));
+vi.mock('@/actions/devices', () => ({
+  publishedDevices: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('@/actions/blogs', () => ({
+  publishedBlogs: vi.fn().mockResolvedValue([]),
+}));
 
 describe('Navbar Component', () => {
   beforeEach(() => {
@@ -26,7 +35,7 @@ describe('Navbar Component', () => {
     render(<Navbar />);
     expect(screen.getAllByText('Home')[0]).toBeInTheDocument();
     expect(screen.getAllByText('Phones')[0]).toBeInTheDocument();
-    expect(screen.getAllByText('Comparisons')[0]).toBeInTheDocument();
+    expect(screen.getAllByText('Compare')[0]).toBeInTheDocument();
   });
 
   it('displays the compare count bubble when compareCount > 0', () => {

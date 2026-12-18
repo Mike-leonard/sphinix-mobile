@@ -14,6 +14,7 @@ export default function SmtpSettingsSection() {
     from: '',
     receiverEmail: ''
   });
+  const [passMeta, setPassMeta] = useState({ configured: false, masked: '', source: 'none' });
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -28,9 +29,14 @@ export default function SmtpSettingsSection() {
             host: resolved.smtp.host || 'smtp.gmail.com',
             port: resolved.smtp.port || 587,
             user: resolved.smtp.user || '',
-            pass: resolved.smtp.pass || '',
+            pass: '',
             from: resolved.smtp.from || '',
             receiverEmail: resolved.smtp.receiverEmail || ''
+          });
+          setPassMeta({
+            configured: Boolean(resolved.smtp.passConfigured),
+            masked: resolved.smtp.passMasked || '',
+            source: resolved.smtp.passSource || 'none'
           });
         }
       } catch (err) {
@@ -59,6 +65,19 @@ export default function SmtpSettingsSection() {
       const res = await updateSmtpSettings(smtp);
       if (res.success) {
         setStatusMessage({ type: 'success', text: 'SMTP & Email settings updated successfully!' });
+        setSmtp((prev) => ({ ...prev, pass: '' }));
+        try {
+          const refreshed = await getResolvedSettings();
+          if (refreshed?.smtp) {
+            setPassMeta({
+              configured: Boolean(refreshed.smtp.passConfigured),
+              masked: refreshed.smtp.passMasked || '',
+              source: refreshed.smtp.passSource || 'none'
+            });
+          }
+        } catch {
+          // ignore refresh errors
+        }
       } else {
         setStatusMessage({ type: 'error', text: res.error || 'Failed to update SMTP settings.' });
       }
@@ -157,9 +176,16 @@ export default function SmtpSettingsSection() {
 
           {/* SMTP Pass */}
           <div className="space-y-2">
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-              SMTP Password / App Secret *
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                SMTP Password / App Secret
+              </label>
+              {passMeta.configured && (
+                <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  Configured ({passMeta.masked || '••••'})
+                </span>
+              )}
+            </div>
             <div className="relative">
               <Key className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
@@ -167,7 +193,11 @@ export default function SmtpSettingsSection() {
                 name="pass"
                 value={smtp.pass}
                 onChange={handleChange}
-                placeholder="••••••••••••••••"
+                placeholder={
+                  passMeta.configured
+                    ? `Configured (${passMeta.masked || '••••'}) — leave blank to keep current`
+                    : 'Enter SMTP password or app secret'
+                }
                 className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/50"
               />
             </div>

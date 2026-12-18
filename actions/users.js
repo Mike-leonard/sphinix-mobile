@@ -2,7 +2,10 @@
 
 import { revalidatePath } from 'next/cache';
 import { verifySession } from './auth';
+import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
 import { getAllUsers, deleteUserById, updateUserRoleById, getUserById, updateUserNameById } from '@/queries/users';
+
+const ALLOWED_USER_ROLES = ['Admin', 'Moderator', 'ContentWriter', 'Normal'];
 
 /**
  * -----------------------------------------------------------------------------
@@ -17,13 +20,12 @@ import { getAllUsers, deleteUserById, updateUserRoleById, getUserById, updateUse
  */
 export async function getUsers() {
   try {
-    const session = await verifySession();
-    if (!session || session.role !== 'Admin') {
-      return [];
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_ONLY, 'Unauthorized. Admin access required.');
     return await getAllUsers();
   } catch (error) {
-    console.error('Error fetching users from database:', error);
+    if (error?.name !== 'AuthorizationError') {
+      console.error('Error fetching users from database:', error);
+    }
     return [];
   }
 }
@@ -40,21 +42,19 @@ export async function getUsers() {
  * @returns {Promise<{ success: boolean, message: string }>}
  */
 export async function deleteUser(userId) {
-  const session = await verifySession();
-  if (!session || session.role !== 'Admin') {
-    return { success: false, message: 'Unauthorized. Admin access required.' };
-  }
-
-  if (session.id === userId) {
-    return { success: false, message: 'You cannot delete your own account.' };
-  }
-
   try {
+    const session = await requireRole(ROLE_GROUPS.ADMIN_ONLY, 'Unauthorized. Admin access required.');
+
+    if (session.id === userId) {
+      return { success: false, message: 'You cannot delete your own account.' };
+    }
+
     await deleteUserById(userId);
     
     revalidatePath('/dashboard/users');
     return { success: true, message: 'User deleted successfully' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, message: error.message };
     console.error('Error deleting user:', error);
     return { success: false, message: 'Failed to delete user' };
   }
@@ -73,21 +73,23 @@ export async function deleteUser(userId) {
  * @returns {Promise<{ success: boolean, message: string }>}
  */
 export async function updateUserRole(userId, newRole) {
-  const session = await verifySession();
-  if (!session || session.role !== 'Admin') {
-    return { success: false, message: 'Unauthorized. Admin access required.' };
-  }
-
-  if (session.id === userId) {
-    return { success: false, message: 'You cannot change your own role.' };
-  }
-
   try {
+    const session = await requireRole(ROLE_GROUPS.ADMIN_ONLY, 'Unauthorized. Admin access required.');
+
+    if (session.id === userId) {
+      return { success: false, message: 'You cannot change your own role.' };
+    }
+
+    if (!ALLOWED_USER_ROLES.includes(newRole)) {
+      return { success: false, message: 'Invalid user role.' };
+    }
+
     await updateUserRoleById(userId, newRole);
     
     revalidatePath('/dashboard/users');
     return { success: true, message: 'User role updated successfully' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, message: error.message };
     console.error('Error updating user role:', error);
     return { success: false, message: 'Failed to update user role' };
   }
@@ -105,12 +107,9 @@ export async function updateUserRole(userId, newRole) {
  * @returns {Promise<{ success: boolean, message: string }>}
  */
 export async function sendForgetPassword(userId) {
-  const session = await verifySession();
-  if (!session || session.role !== 'Admin') {
-    return { success: false, message: 'Unauthorized. Admin access required.' };
-  }
-
   try {
+    await requireRole(ROLE_GROUPS.ADMIN_ONLY, 'Unauthorized. Admin access required.');
+
     const user = await getUserById(userId);
 
     if (!user) {
@@ -119,6 +118,7 @@ export async function sendForgetPassword(userId) {
 
     return { success: true, message: `Password reset instructions sent to ${user.email}` };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, message: error.message };
     console.error('Error sending forget password:', error);
     return { success: false, message: 'Failed to send password reset' };
   }

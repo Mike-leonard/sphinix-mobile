@@ -25,10 +25,22 @@ export default function RecaptchaSection({ settings, handleChange, renderSaveBut
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Secret Key</label>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Secret Key</label>
+                {settings.recaptcha?.secretKeyConfigured && (
+                  <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                    Configured ({settings.recaptcha.secretKeyMasked || '••••'})
+                  </span>
+                )}
+              </div>
               <input
                 type="password"
                 value={settings.recaptcha?.secretKey || ''}
+                placeholder={
+                  settings.recaptcha?.secretKeyConfigured
+                    ? `Configured (${settings.recaptcha.secretKeyMasked || '••••'}) — enter a new key to replace`
+                    : 'Enter Turnstile / reCAPTCHA secret key...'
+                }
                 onChange={(e) => handleChange('recaptcha', 'secretKey', e.target.value)}
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500/50 outline-none"
               />

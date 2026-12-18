@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { verifySession } from './auth';
+import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
 import {
   getAllCategoriesQuery,
   getCategoryByNameQuery,
@@ -87,8 +87,7 @@ export async function getCategoryListWithCounts() {
  */
 export async function createCategory(newCategory) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     if (!newCategory || typeof newCategory !== 'string' || newCategory.trim() === '') {
       return { success: false, error: 'Category name is required' };
@@ -109,6 +108,7 @@ export async function createCategory(newCategory) {
 
     return { success: true, message: 'Category created successfully' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error creating category:', error);
     return { success: false, error: 'Failed to create category' };
   }
@@ -128,8 +128,7 @@ export async function createCategory(newCategory) {
  */
 export async function updateCategory(oldCategory, newCategory) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     if (oldCategory.toLowerCase() === 'uncategorized') {
       return { success: false, error: 'Cannot rename the Uncategorized category' };
@@ -160,6 +159,7 @@ export async function updateCategory(oldCategory, newCategory) {
 
     return { success: true, message: 'Category updated successfully' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error updating category:', error);
     return { success: false, error: 'Failed to update category' };
   }
@@ -178,8 +178,7 @@ export async function updateCategory(oldCategory, newCategory) {
  */
 export async function deleteCategory(categoryToDelete) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     if (categoryToDelete.toLowerCase() === 'uncategorized') {
       return { success: false, error: 'Cannot delete the Uncategorized category' };
@@ -197,6 +196,7 @@ export async function deleteCategory(categoryToDelete) {
 
     return { success: true, message: 'Category deleted successfully' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error deleting category:', error);
     return { success: false, error: 'Failed to delete category' };
   }

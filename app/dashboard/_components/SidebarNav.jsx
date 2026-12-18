@@ -21,7 +21,7 @@ export default function SidebarNav({ isCollapsed, user }) {
 
   const visibleNavItems = navItems.filter(item => {
     if (item.name === 'Users') return userRole === 'Admin';
-    if (item.name === 'Settings') return ['Admin', 'Moderator'].includes(userRole);
+    if (item.name === 'Settings') return userRole === 'Admin';
     return true;
   });
 

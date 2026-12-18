@@ -1,7 +1,25 @@
 'use server';
 
+import crypto from 'crypto';
 import { createClient } from '@/lib/supabase/server';
 import { getUserById, createUser, verifyUserEmail } from '@/queries/users';
+
+/**
+ * Allows captcha bypass ONLY in non-production environments when both
+ * ALLOW_E2E_CAPTCHA_BYPASS='true' and a server-only E2E_CAPTCHA_BYPASS_SECRET match.
+ * Always returns false in production.
+ */
+function isAllowedE2ECaptchaBypass(token) {
+  if (process.env.NODE_ENV === 'production') return false;
+  if (process.env.ALLOW_E2E_CAPTCHA_BYPASS !== 'true') return false;
+  const expectedSecret = process.env.E2E_CAPTCHA_BYPASS_SECRET;
+  if (!expectedSecret || typeof token !== 'string' || !token) return false;
+
+  const actualBuf = Buffer.from(token);
+  const expectedBuf = Buffer.from(expectedSecret);
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
 
 /**
  * -----------------------------------------------------------------------------
@@ -80,7 +98,7 @@ export async function loginAction(email, password, turnstileToken) {
     const supabase = await createClient();
     
     const authOptions = {};
-    if (turnstileToken !== 'e2e-bypass-token') {
+    if (!isAllowedE2ECaptchaBypass(turnstileToken)) {
       authOptions.captchaToken = turnstileToken;
     }
 
@@ -133,7 +151,7 @@ export async function registerAction(email, password, name, turnstileToken) {
         full_name: name,
       }
     };
-    if (turnstileToken !== 'e2e-bypass-token') {
+    if (!isAllowedE2ECaptchaBypass(turnstileToken)) {
       authOptions.captchaToken = turnstileToken;
     }
 
@@ -214,7 +232,7 @@ export async function forgotPasswordAction(email, turnstileToken) {
     const authOptions = {
       redirectTo: `${process.env.NEXT_PUBLIC_BASE_URL || process.env.BASE_URL || 'http://localhost:3000'}/api/auth/callback?next=/reset-password`
     };
-    if (turnstileToken !== 'e2e-bypass-token') {
+    if (!isAllowedE2ECaptchaBypass(turnstileToken)) {
       authOptions.captchaToken = turnstileToken;
     }
 

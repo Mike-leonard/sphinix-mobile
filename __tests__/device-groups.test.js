@@ -39,7 +39,7 @@ describe('Device Groups Actions', () => {
   });
 
   it('createDeviceGroup should append group without alphabetical sorting', async () => {
-    auth.verifySession.mockResolvedValue(true);
+    auth.verifySession.mockResolvedValue({ id: '1', role: 'Admin' });
     getDeviceGroupsQuery.mockResolvedValue(['General', 'Camera']);
     createDeviceGroupQuery.mockResolvedValue({ id: 3, name: 'Battery', order: 2 });
     
@@ -50,7 +50,7 @@ describe('Device Groups Actions', () => {
   });
 
   it('updateDeviceGroup should retain order of groups', async () => {
-    auth.verifySession.mockResolvedValue(true);
+    auth.verifySession.mockResolvedValue({ id: '1', role: 'Admin' });
     getDeviceGroupsQuery.mockResolvedValue(['General', 'Battery', 'Camera']);
     updateDeviceGroupQuery.mockResolvedValue({ id: 2, name: 'Power', order: 1 });
     
@@ -61,7 +61,7 @@ describe('Device Groups Actions', () => {
   });
 
   it('reorderDeviceGroups should save the new exact order', async () => {
-    auth.verifySession.mockResolvedValue(true);
+    auth.verifySession.mockResolvedValue({ id: '1', role: 'Admin' });
     reorderDeviceGroupsQuery.mockResolvedValue([]);
     
     const newOrder = ['General', 'Battery', 'Camera'];
@@ -72,7 +72,7 @@ describe('Device Groups Actions', () => {
   });
 
   it('reorderDeviceGroups should fail if order is not an array', async () => {
-    auth.verifySession.mockResolvedValue(true);
+    auth.verifySession.mockResolvedValue({ id: '1', role: 'Admin' });
     const res = await reorderDeviceGroups(null);
     
     expect(res.success).toBe(false);

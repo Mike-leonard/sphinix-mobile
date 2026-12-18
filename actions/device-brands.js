@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { verifySession } from './auth';
+import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
 import {
   getAllDeviceBrandsQuery,
   getAllDeviceBrandsDetailedQuery,
@@ -82,11 +82,7 @@ export async function getDeviceBrandsDetailed() {
  */
 export async function createDeviceBrand(newBrand, seoData = {}) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator', 'contentwriter'].includes(role)) {
-      return { success: false, error: 'Unauthorized.' };
-    }
+    await requireRole(ROLE_GROUPS.EDITORIAL, 'Unauthorized.');
 
     if (!newBrand || typeof newBrand !== 'string' || newBrand.trim() === '') {
       return { success: false, error: 'Brand name is required' };
@@ -131,11 +127,7 @@ export async function createDeviceBrand(newBrand, seoData = {}) {
  */
 export async function updateDeviceBrand(oldBrand, newBrand, seoData = {}) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. ContentWriters cannot edit brands.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. ContentWriters cannot edit brands.');
 
     if (oldBrand.toLowerCase() === 'other' && newBrand && newBrand.trim().toLowerCase() !== 'other') {
       return { success: false, error: 'Cannot rename the Other brand' };
@@ -187,11 +179,7 @@ export async function updateDeviceBrand(oldBrand, newBrand, seoData = {}) {
  */
 export async function deleteDeviceBrand(brandToDelete) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. ContentWriters cannot delete brands.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. ContentWriters cannot delete brands.');
 
     if (brandToDelete.toLowerCase() === 'other') {
       return { success: false, error: 'Cannot delete the Other brand' };

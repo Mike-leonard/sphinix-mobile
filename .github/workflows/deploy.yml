@@ -1,23 +1,25 @@
 # =============================================================================
-# CI/CD Pipeline: Auto-deploy Next.js app to cPanel shared hosting
+# CI/CD Pipeline: Verify & Auto-deploy Next.js app to cPanel shared hosting
 # =============================================================================
-# Trigger: Runs on every push to 'main' branch, or manually via GitHub UI
-# Flow:    Checkout → Install → Build → Upload via SSH → Restart server
+# Trigger: Quality gate on PRs + push to 'main', atomic SSH deploy on push/dispatch
+# Flow:    Checkout → Install → Lint & Unit Tests → Audit → Build → Atomic SSH Swap
 # =============================================================================
 
 name: Deploy to cPanel
 
 on:
   push:
-    branches: [main]     # Auto-deploy when code is pushed/merged to main
-  workflow_dispatch:     # Allow manual trigger from GitHub Actions tab
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 concurrency:
-  group: cpanel-deploy-main
+  group: cpanel-deploy-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: '24'     # Must match your local & cPanel Node.js version
+  NODE_VERSION: '24'
 
 jobs:
   build-and-deploy:
@@ -25,34 +27,47 @@ jobs:
     steps:
 
       # -----------------------------------------------------------------------
-      # STEP 1: Pull the latest code from the repository
+      # STEP 1: Checkout repository
       # -----------------------------------------------------------------------
       - name: Checkout repository
         uses: actions/checkout@v5
 
       # -----------------------------------------------------------------------
-      # STEP 2: Install Node.js with npm caching for faster builds
+      # STEP 2: Setup Node.js with npm caching
       # -----------------------------------------------------------------------
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'   # Caches node_modules between runs for speed
+          cache: 'npm'
 
       # -----------------------------------------------------------------------
-      # STEP 3: Install all dependencies using the lockfile (clean install)
-      # 'npm ci' is faster & stricter than 'npm install' for CI environments
+      # STEP 3: Clean dependency install
       # -----------------------------------------------------------------------
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
       # -----------------------------------------------------------------------
-      # STEP 4: Create .env and .env.local files from GitHub Secrets
-      # These files are NOT in the repo (gitignored), so we recreate them
-      # here for the build process. They also get deployed to the server.
+      # STEP 4: Quality Gate — Lint, Unit Tests, and Dependency Audit
+      # -----------------------------------------------------------------------
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run unit tests
+        run: npm run test:run
+
+      - name: Audit production dependencies (advisory)
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+
+      # -----------------------------------------------------------------------
+      # STEP 5: Create .env and .env.local from GitHub Secrets (push/dispatch only)
+      # Note: Turnstile secret uses server-only TURNSTILE_SECRET_KEY (never NEXT_PUBLIC_)
       # -----------------------------------------------------------------------
       - name: Create environment files
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
+          umask 077
           cat > .env << 'ENVEOF'
           BASE_URL=${{ secrets.BASE_URL }}
           NEXT_PUBLIC_BASE_URL=${{ secrets.NEXT_PUBLIC_BASE_URL }}
@@ -61,14 +76,16 @@ jobs:
           DIRECT_URL=${{ secrets.DIRECT_URL }}
           AUTH_REDIRECT_URL=${{ secrets.AUTH_REDIRECT_URL }}
           NEXT_PUBLIC_TURNSTILE_SITE_KEY=${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
-          NEXT_PUBLIC_TURNSTILE_SITE_SECRECT=${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_SECRECT }}
+          TURNSTILE_SECRET_KEY=${{ secrets.TURNSTILE_SECRET_KEY || secrets.NEXT_PUBLIC_TURNSTILE_SITE_SECRECT }}
           GOOGLE_CLIENT_ID=${{ secrets.GOOGLE_CLIENT_ID }}
-          GOOGLE_CLIENT_SECRECT=${{ secrets.GOOGLE_CLIENT_SECRECT }}
+          GOOGLE_CLIENT_SECRET=${{ secrets.GOOGLE_CLIENT_SECRET || secrets.GOOGLE_CLIENT_SECRECT }}
           GOOGLE_CLIENT_EMAIL=${{ secrets.GOOGLE_CLIENT_EMAIL }}
           GOOGLE_PRIVATE_KEY=${{ secrets.GOOGLE_PRIVATE_KEY }}
           GA4_PROPERTY_ID=${{ secrets.GA4_PROPERTY_ID }}
           MEASUREMENT_ID=${{ secrets.MEASUREMENT_ID }}
+          NEXT_PUBLIC_GA_ID=${{ secrets.NEXT_PUBLIC_GA_ID }}
           SEARCH_CONSOLE_SITE_URL=${{ secrets.SEARCH_CONSOLE_SITE_URL }}
+          NEXT_PUBLIC_ALLOWED_IMAGE_HOSTS=${{ secrets.NEXT_PUBLIC_ALLOWED_IMAGE_HOSTS }}
           SMTP_HOST=${{ secrets.SMTP_HOST }}
           SMTP_PORT=${{ secrets.SMTP_PORT }}
           SMTP_USER=${{ secrets.SMTP_USER }}
@@ -114,22 +131,30 @@ jobs:
           CLAUDE_API_KEY=${{ secrets.CLAUDE_API_KEY }}
           OPEN_ROUTER_API_KEY=${{ secrets.OPEN_ROUTER_API_KEY }}
           KILO_CODE_API_KEY=${{ secrets.KILO_CODE_API_KEY }}
+          OLLAMA_API_KEY=${{ secrets.OLLAMA_API_KEY }}
+          JINA_API_KEY=${{ secrets.JINA_API_KEY }}
+          CLOUDFLARE_R2_ACCOUNT_ID=${{ secrets.CLOUDFLARE_R2_ACCOUNT_ID }}
+          CLOUDFLARE_R2_ACCESS_KEY_ID=${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          CLOUDFLARE_R2_SECRET_ACCESS_KEY=${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_R2_BUCKET_NAME=${{ secrets.CLOUDFLARE_R2_BUCKET_NAME }}
+          NEXT_PUBLIC_R2_PUBLIC_DOMAIN=${{ secrets.NEXT_PUBLIC_R2_PUBLIC_DOMAIN }}
           NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           ENVLOCALEOF
 
+          chmod 600 .env .env.local
+
       # -----------------------------------------------------------------------
-      # STEP 5: Generate Prisma ORM client from your schema
-      # This creates the database query engine used by your app
+      # STEP 6: Generate Prisma ORM client
       # -----------------------------------------------------------------------
       - name: Generate Prisma client
         run: npx prisma generate
 
       # -----------------------------------------------------------------------
-      # STEP 6: Restore Next.js build cache
-      # Reuses incremental build artifacts to speed up subsequent deploy builds.
+      # STEP 7: Restore Next.js build cache
       # -----------------------------------------------------------------------
       - name: Restore Next.js build cache
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: actions/cache@v4
         with:
           path: .next/cache
@@ -138,43 +163,34 @@ jobs:
             ${{ runner.os }}-next-cache-
 
       # -----------------------------------------------------------------------
-      # STEP 7: Build the Next.js production bundle
-      # Output goes to .next/ folder with optimized pages & assets
+      # STEP 8: Build the Next.js production bundle
       # -----------------------------------------------------------------------
       - name: Build application
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: npm run build
 
       # -----------------------------------------------------------------------
-      # STEP 8: Prepare a clean deployment package (standalone mode)
-      # Next.js 'standalone' output bundles ALL dependencies into the build.
-      # No need for 'npm install' on the server — everything is included!
-      # Structure: .next/standalone/ contains server.js + node_modules
-      #            .next/static/ contains CSS, JS, images (must be copied in)
+      # STEP 9: Prepare clean standalone deployment package
       # -----------------------------------------------------------------------
       - name: Prepare deployment files
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
           rm -rf deploy
           mkdir -p deploy
 
-          # The standalone build includes symlinks for some external packages.
-          # Dereference them because cPanel uploads can leave broken links.
           cp -RL .next/standalone/. deploy/
 
-          # Static assets (CSS, JS bundles) — must be placed inside .next/static/
           mkdir -p deploy/.next/static
           cp -r .next/static/. deploy/.next/static/
 
-          # Public folder (images, fonts, etc.)
           cp -r public deploy/public
 
-          # Environment files
-          [ -f .env ] && cp .env deploy/.env
-          [ -f .env.local ] && cp .env.local deploy/.env.local
+          [ -f .env ] && cp .env deploy/.env && chmod 600 deploy/.env
+          [ -f .env.local ] && cp .env.local deploy/.env.local && chmod 600 deploy/.env.local
 
-          # Copy prisma schema (needed at runtime)
           cp -r prisma deploy/prisma
 
-          # Prisma is externalized by Next.js and must be present in standalone output.
+          test -f deploy/server.js
           test -d deploy/node_modules/@prisma/client
           test -d deploy/.next/node_modules/@prisma
           test -d deploy/.next/node_modules/@prisma/client-*
@@ -185,78 +201,27 @@ jobs:
             exit 1
           fi
 
-          # Create the Passenger restart marker inside the same payload so the
-          # restart happens once after the upload finishes.
           mkdir -p deploy/tmp
           touch deploy/tmp/restart.txt
 
       # -----------------------------------------------------------------------
-      # STEP 9: Stop stale Node/Next.js processes on the server before deploy
-      # Some cPanel/Passenger setups leave old next-server processes running
-      # after a restart, which causes multiple instances to accumulate.
-      # -----------------------------------------------------------------------
-      - name: Stop stale Next.js processes on server
-        env:
-          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
-          SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
-          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT }}
-          SSH_KEY_B64: ${{ secrets.CPANEL_SSH_PRIVATE_KEY_B64 }}
-        run: |
-          set -euo pipefail
-
-          if [ -n "${SSH_HOST:-}" ] && [ -n "${SSH_USER:-}" ] && [ -n "${SSH_PORT:-}" ] && [ -n "${SSH_KEY_B64:-}" ]; then
-            mkdir -p ~/.ssh
-            SSH_KEY_FILE=~/.ssh/cpanel_deploy_key
-            printf '%s' "${SSH_KEY_B64}" | tr -d '\r\n ' | base64 -d > "${SSH_KEY_FILE}"
-            chmod 600 "${SSH_KEY_FILE}"
-
-            if ! ssh-keygen -y -f "${SSH_KEY_FILE}" >/dev/null 2>&1; then
-              echo "SSH key file is invalid after reconstruction. Use CPANEL_SSH_PRIVATE_KEY_B64 or re-paste the full private key exactly."
-              exit 1
-            fi
-
-            ssh -p "${SSH_PORT}" -i "${SSH_KEY_FILE}" -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "${SSH_USER}@${SSH_HOST}" '
-              echo "SSH connection OK"
-              whoami
-              hostname
-              echo "Existing Next.js processes:"
-              current_shell_pid=$$
-              pgrep -af "next-server|node .*server.js" || true
-              for pid in $(pgrep -f "next-server" || true); do
-                if [ "${pid}" != "${current_shell_pid}" ]; then
-                  kill "${pid}" || true
-                fi
-              done
-              for pid in $(pgrep -f "node .*server.js" || true); do
-                if [ "${pid}" != "${current_shell_pid}" ]; then
-                  kill "${pid}" || true
-                fi
-              done
-            '
-
-            rm -f "${SSH_KEY_FILE}"
-            echo "Stale Next.js processes cleanup attempted."
-          else
-            echo "SSH cleanup skipped: CPANEL_SSH_HOST/USER/PORT/PRIVATE_KEY_B64 secrets not configured."
-          fi
-
-      # -----------------------------------------------------------------------
-      # STEP 10: Deploy to cPanel via SSH
-      # Uses a tar stream over SSH for fast deployment without extra runner dependencies
-      # -----------------------------------------------------------------------
+      # STEP 10: Atomic Deploy to cPanel via SSH with pinned host key & rollback
       # Required GitHub Secrets:
-      #   CPANEL_SSH_HOST      - SSH server hostname (same as cPanel host or IP)
-      #   CPANEL_SSH_USER      - SSH username (usually same as cPanel username)
-      #   CPANEL_SSH_PORT      - SSH port (e.g. 1157)
-      #   CPANEL_SSH_PRIVATE_KEY_B64 - Base64-encoded private key for SSH access
-      #   CPANEL_APP_PATH      - Remote directory (e.g. /home/sphinixx/sphinix-mobile)
+      #   CPANEL_SSH_HOST            - SSH server hostname or IP
+      #   CPANEL_SSH_USER            - SSH username
+      #   CPANEL_SSH_PORT            - SSH port (e.g. 1157)
+      #   CPANEL_SSH_PRIVATE_KEY_B64 - Base64-encoded SSH private key
+      #   CPANEL_SSH_KNOWN_HOSTS     - Output of: ssh-keyscan -p <PORT> <HOST>
+      #   CPANEL_APP_PATH            - Remote directory (e.g. /home/sphinixx/sphinix-mobile)
       # -----------------------------------------------------------------------
-      - name: Deploy to cPanel via SSH
+      - name: Atomic deploy to cPanel via SSH
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
           SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
           SSH_PORT: ${{ secrets.CPANEL_SSH_PORT }}
           SSH_KEY_B64: ${{ secrets.CPANEL_SSH_PRIVATE_KEY_B64 }}
+          SSH_KNOWN_HOSTS: ${{ secrets.CPANEL_SSH_KNOWN_HOSTS }}
           APP_PATH: ${{ secrets.CPANEL_APP_PATH }}
         run: |
           set -euo pipefail
@@ -265,20 +230,80 @@ jobs:
           : "${SSH_USER:?CPANEL_SSH_USER secret is required}"
           : "${SSH_PORT:?CPANEL_SSH_PORT secret is required}"
           : "${SSH_KEY_B64:?CPANEL_SSH_PRIVATE_KEY_B64 secret is required}"
+          : "${SSH_KNOWN_HOSTS:?CPANEL_SSH_KNOWN_HOSTS secret is required (generate via: ssh-keyscan -p <PORT> <HOST>)}"
           : "${APP_PATH:?CPANEL_APP_PATH secret is required}"
 
           mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
           SSH_KEY_FILE=~/.ssh/cpanel_deploy_key
+          KNOWN_HOSTS_FILE=~/.ssh/cpanel_known_hosts
+
           printf '%s' "${SSH_KEY_B64}" | tr -d '\r\n ' | base64 -d > "${SSH_KEY_FILE}"
           chmod 600 "${SSH_KEY_FILE}"
+
+          printf '%s\n' "${SSH_KNOWN_HOSTS}" > "${KNOWN_HOSTS_FILE}"
+          chmod 600 "${KNOWN_HOSTS_FILE}"
 
           if ! ssh-keygen -y -f "${SSH_KEY_FILE}" >/dev/null 2>&1; then
             echo "SSH key file is invalid after reconstruction."
             exit 1
           fi
 
-          tar -czf - -C deploy . \
-            | ssh -p "${SSH_PORT}" -i "${SSH_KEY_FILE}" -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "${SSH_USER}@${SSH_HOST}" "mkdir -p '${APP_PATH}' && find '${APP_PATH}' -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar -xzf - -C '${APP_PATH}'"
+          # Stream into staging directory (${APP_PATH}.new), verify server.js,
+          # then atomically swap while retaining ${APP_PATH}.prev for rollback.
+          SAFE_APP_PATH=$(printf '%q' "${APP_PATH}")
+          REMOTE_SCRIPT=$(cat << 'REMOTEEOF'
+          set -euo pipefail
+          APP_DIR=__APP_DIR__
+          STAGE_DIR="${APP_DIR}.new"
+          PREV_DIR="${APP_DIR}.prev"
 
-          rm -f "${SSH_KEY_FILE}"
-          echo "SSH deployment complete!"
+          rm -rf "${STAGE_DIR}"
+          mkdir -p "${STAGE_DIR}"
+          tar -xzf - -C "${STAGE_DIR}"
+
+          if [ ! -f "${STAGE_DIR}/server.js" ]; then
+            echo "Extracted release missing server.js; aborting without touching live app." >&2
+            rm -rf "${STAGE_DIR}"
+            exit 1
+          fi
+
+          if [ -d "${APP_DIR}" ]; then
+            rm -rf "${PREV_DIR}"
+            mv "${APP_DIR}" "${PREV_DIR}"
+          fi
+
+          if ! mv "${STAGE_DIR}" "${APP_DIR}"; then
+            echo "Atomic swap failed; restoring previous release." >&2
+            if [ -d "${PREV_DIR}" ]; then
+              mv "${PREV_DIR}" "${APP_DIR}"
+            fi
+            exit 1
+          fi
+
+          mkdir -p "${APP_DIR}/tmp"
+          touch "${APP_DIR}/tmp/restart.txt"
+
+          # Clean up stale Next.js worker processes after new release is live
+          current_shell_pid=$$
+          for pid in $(pgrep -f 'next-server|node .*server\.js' || true); do
+            if [ "${pid}" != "${current_shell_pid}" ]; then
+              kill "${pid}" || true
+            fi
+          done
+          REMOTEEOF
+          )
+          REMOTE_SCRIPT="${REMOTE_SCRIPT//__APP_DIR__/${SAFE_APP_PATH}}"
+
+          tar -czf - -C deploy . \
+            | ssh -p "${SSH_PORT}" \
+                  -i "${SSH_KEY_FILE}" \
+                  -o BatchMode=yes \
+                  -o ConnectTimeout=15 \
+                  -o StrictHostKeyChecking=yes \
+                  -o UserKnownHostsFile="${KNOWN_HOSTS_FILE}" \
+                  "${SSH_USER}@${SSH_HOST}" "${REMOTE_SCRIPT}"
+
+          rm -f "${SSH_KEY_FILE}" "${KNOWN_HOSTS_FILE}"
+          echo "Atomic SSH deployment complete! Previous release preserved at ${APP_PATH}.prev for rollback."

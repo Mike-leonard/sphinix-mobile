@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
-import { verifySession } from './auth';
+import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
 import { generateDeviceSlug } from '@/lib/utils';
 import {
   getAllDevicesQuery,
@@ -36,8 +36,7 @@ import {
  */
 export async function getDevices(options = {}) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
     return await getAllDevicesQuery(options);
   } catch (error) {
     console.error('Error fetching devices:', error);
@@ -58,8 +57,7 @@ export async function getDevices(options = {}) {
  */
 export async function getDeviceById(id) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
     return await getDeviceByIdQuery(id);
   } catch (error) {
     console.error('Error fetching device by id:', error);
@@ -100,8 +98,7 @@ export async function getPublishedDeviceById(id) {
  */
 export async function getDevicesByIds(ids) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
     return await getDevicesByIdsQuery(ids);
   } catch (error) {
     console.error('Error fetching devices by ids:', error);
@@ -245,8 +242,7 @@ export async function getTopRatedDevices(limit = 3) {
  */
 export async function createDevice(formData) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     const devices = await getAllDevicesQuery();
 
@@ -314,8 +310,7 @@ export async function createDevice(formData) {
  */
 export async function updateDevice(id, formData) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     const existing = await getDeviceByIdQuery(id);
     if (!existing) throw new Error('Device not found');
@@ -403,11 +398,10 @@ export async function updateDevice(id, formData) {
  */
 export async function deleteDevice(id) {
   try {
-    const user = await verifySession();
-    const role = user?.role?.toLowerCase();
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. ContentWriters cannot delete items permanently.' };
-    }
+    await requireRole(
+      ROLE_GROUPS.ADMIN_OR_MODERATOR,
+      'Unauthorized. ContentWriters cannot delete items permanently.'
+    );
 
     await deleteDeviceQuery(id);
 
@@ -434,8 +428,7 @@ export async function deleteDevice(id) {
  */
 export async function trashDevice(id) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     const device = await getDeviceByIdQuery(id);
     if (device && device.status === 'published') {
@@ -467,8 +460,7 @@ export async function trashDevice(id) {
  */
 export async function restoreDevice(id) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     await restoreDeviceQuery(id);
 
@@ -496,8 +488,7 @@ export async function restoreDevice(id) {
  */
 export async function reassignDeviceBrand(oldBrand, newBrand) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR);
 
     await reassignDeviceBrandQuery(oldBrand, newBrand);
 
@@ -524,8 +515,9 @@ export async function reassignDeviceBrand(oldBrand, newBrand) {
  */
 export async function setDeviceViewMode(mode) {
   try {
+    const safeMode = mode === 'list' ? 'list' : 'grid';
     const cookieStore = await cookies();
-    cookieStore.set('deviceViewMode', mode, { path: '/', maxAge: 60 * 60 * 24 * 365 });
+    cookieStore.set('deviceViewMode', safeMode, { path: '/', maxAge: 60 * 60 * 24 * 365 });
     revalidatePath('/phones');
     return { success: true };
   } catch (error) {
@@ -565,8 +557,7 @@ export async function getDeviceViewMode() {
  */
 export async function duplicateDevice(id) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     const original = await getDeviceByIdQuery(id);
     if (!original) throw new Error('Original device not found');

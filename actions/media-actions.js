@@ -2,7 +2,8 @@
 
 import { PutObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { r2Client, R2_BUCKET_NAME, R2_PUBLIC_DOMAIN } from '@/lib/r2-client';
-import { verifySession } from '@/actions/auth';
+import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
+import { safeFetchExternalMedia } from '@/lib/security/media-url-validator';
 
 /**
  * Utility to convert arbitrary string into a URL-friendly slug
@@ -19,85 +20,30 @@ function slugify(text) {
 }
 
 /**
- * Helper to deduce file extension from content-type or URL
- */
-function getExtensionFromMimeOrUrl(contentType, url) {
-  const mimeMap = {
-    'image/jpeg': 'jpg',
-    'image/jpg': 'jpg',
-    'image/png': 'png',
-    'image/webp': 'webp',
-    'image/gif': 'gif',
-    'image/svg+xml': 'svg',
-    'video/mp4': 'mp4',
-    'video/webm': 'webm',
-    'video/quicktime': 'mov'
-  };
-
-  if (contentType && mimeMap[contentType.toLowerCase()]) {
-    return mimeMap[contentType.toLowerCase()];
-  }
-
-  try {
-    const pathname = new URL(url).pathname;
-    const ext = pathname.split('.').pop()?.toLowerCase();
-    if (ext && ext.length <= 4 && /^[a-z0-9]+$/.test(ext)) {
-      return ext;
-    }
-  } catch (e) {
-    // ignore
-  }
-
-  return 'jpg';
-}
-
-/**
  * Server Action to fetch media from external URL and upload to Cloudflare R2
  * Bucket Structure: brandSlug/deviceSlug/folderType/timestamp-filename
  * Example: honor/magic-v6/gallery/178813500-honor-magic-v6-front.jpg
- * 
- * @param {Object} params
- * @param {string} params.mediaUrl - External image/video URL to download
- * @param {string} [params.brandName] - Device brand (e.g. "Honor", "Samsung")
- * @param {string} [params.deviceName] - Device model (e.g. "Magic V6", "Galaxy S26")
- * @param {string} [params.folderType="gallery"] - Media section ("gallery", "videos", "covers")
- * @returns {Promise<{ success: boolean, url?: string, key?: string, error?: string }>}
+ *
+ * Security:
+ * - Enforces editorial RBAC (Admin, Moderator, ContentWriter)
+ * - HTTPS-only URLs with DNS private/loopback/link-local/metadata IP blocking (initial + redirects)
+ * - 15s request timeout + streaming byte size cap
+ * - Strict image/video MIME allow-list (blocks SVG/HTML) + magic-byte validation
  */
 export async function uploadMediaFromUrl({ mediaUrl, brandName, deviceName, folderType = 'gallery' }) {
   try {
-    const user = await verifySession();
-    if (!user) {
-      throw new Error('Unauthorized');
-    }
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     if (!mediaUrl || typeof mediaUrl !== 'string') {
       throw new Error('Valid media URL is required');
     }
 
     if (!process.env.CLOUDFLARE_R2_ACCOUNT_ID || !process.env.CLOUDFLARE_R2_ACCESS_KEY_ID) {
-      throw new Error('Cloudflare R2 storage credentials (CLOUDFLARE_R2_ACCOUNT_ID, CLOUDFLARE_R2_ACCESS_KEY_ID) are not configured in .env.local');
+      throw new Error('Cloudflare R2 storage credentials are not configured');
     }
 
-    // Fetch media file server-side
-    const response = await fetch(mediaUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-      }
-    });
-
-    if (!response.ok) {
-      throw new Error(`Failed to download media from URL (HTTP Status: ${response.status})`);
-    }
-
-    const arrayBuffer = await response.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    if (buffer.length === 0) {
-      throw new Error('Downloaded media file is empty');
-    }
-
-    const contentType = response.headers.get('content-type') || 'image/jpeg';
-    const ext = getExtensionFromMimeOrUrl(contentType, mediaUrl);
+    // Safely validate and stream-download media with SSRF, size, and magic-byte checks
+    const { buffer, contentType, ext, finalUrl } = await safeFetchExternalMedia(mediaUrl);
 
     // Slugify directory components
     const brandSlug = slugify(brandName) || 'general';
@@ -107,10 +53,10 @@ export async function uploadMediaFromUrl({ mediaUrl, brandName, deviceName, fold
     // Extract filename or create clean timestamped name
     let origFilename = 'media';
     try {
-      const pathname = new URL(mediaUrl).pathname;
+      const pathname = new URL(finalUrl).pathname;
       const base = pathname.split('/').pop()?.split('.')[0];
-      if (base) origFilename = slugify(base);
-    } catch (e) {
+      if (base) origFilename = slugify(base) || 'media';
+    } catch {
       // ignore
     }
 
@@ -120,7 +66,7 @@ export async function uploadMediaFromUrl({ mediaUrl, brandName, deviceName, fold
     // Target Key path e.g.: honor/magic-v6/gallery/178813500-honor-magic-v6-front.jpg
     const keyPath = `${brandSlug}/${deviceSlug}/${subFolder}/${filename}`;
 
-    // Upload to Cloudflare R2 bucket
+    // Upload to Cloudflare R2 bucket using verified magic-byte ContentType
     const command = new PutObjectCommand({
       Bucket: R2_BUCKET_NAME,
       Key: keyPath,
@@ -153,7 +99,9 @@ export async function uploadMediaFromUrl({ mediaUrl, brandName, deviceName, fold
       size: buffer.length
     };
   } catch (error) {
-    console.error('Error uploading media to Cloudflare R2:', error);
+    if (error?.name !== 'AuthorizationError') {
+      console.error('Error uploading media to Cloudflare R2:', error);
+    }
     return {
       success: false,
       error: error.message || 'Failed to upload media to Cloudflare R2'
@@ -163,19 +111,10 @@ export async function uploadMediaFromUrl({ mediaUrl, brandName, deviceName, fold
 
 /**
  * Server Action to list existing media objects stored in Cloudflare R2 for a brand/device
- * 
- * @param {Object} params
- * @param {string} [params.brandName] - Device brand (e.g. "Honor")
- * @param {string} [params.deviceName] - Device model (e.g. "Magic V6")
- * @param {string} [params.folderType] - Media category ("gallery", "videos", "posters", etc.)
- * @returns {Promise<{ success: boolean, files?: Array<{ key: string, url: string, filename: string, size: number, lastModified: string }>, error?: string }>}
  */
 export async function listR2MediaObjects({ brandName, deviceName, folderType } = {}) {
   try {
-    const user = await verifySession();
-    if (!user) {
-      throw new Error('Unauthorized');
-    }
+    await requireRole(ROLE_GROUPS.EDITORIAL);
 
     if (!process.env.CLOUDFLARE_R2_ACCOUNT_ID || !process.env.CLOUDFLARE_R2_ACCESS_KEY_ID) {
       throw new Error('Cloudflare R2 storage credentials are not configured');
@@ -185,7 +124,6 @@ export async function listR2MediaObjects({ brandName, deviceName, folderType } =
     const deviceSlug = slugify(deviceName);
     const subFolder = slugify(folderType);
 
-    // Construct prefix query e.g. "honor/magic-v6/gallery/" or "honor/magic-v6/" or "honor/"
     let prefix = '';
     if (brandSlug && deviceSlug && subFolder) {
       prefix = `${brandSlug}/${deviceSlug}/${subFolder}/`;
@@ -238,7 +176,9 @@ export async function listR2MediaObjects({ brandName, deviceName, folderType } =
       files
     };
   } catch (error) {
-    console.error('Error listing R2 objects:', error);
+    if (error?.name !== 'AuthorizationError') {
+      console.error('Error listing R2 objects:', error);
+    }
     return {
       success: false,
       files: [],

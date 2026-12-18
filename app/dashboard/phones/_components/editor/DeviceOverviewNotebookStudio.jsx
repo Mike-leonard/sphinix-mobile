@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { sanitizeRichHtml } from '@/lib/security/sanitize';
 import { 
   BookOpen, 
   Sparkles, 
@@ -489,7 +490,7 @@ export default function DeviceOverviewNotebookStudio({
                   activeTab === 'preview' ? (
                     <div 
                       className="prose prose-invert max-w-none prose-sm prose-h3:text-purple-300 prose-h3:font-bold prose-h3:mt-4 prose-h3:mb-2 prose-p:text-slate-300 prose-p:leading-relaxed prose-li:text-slate-300"
-                      dangerouslySetInnerHTML={{ __html: generatedHtml }}
+                      dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(generatedHtml) }}
                     />
                   ) : (
                     <pre className="font-mono text-[11px] text-slate-300 whitespace-pre-wrap break-all bg-slate-900/60 p-3 rounded-lg border border-slate-800">

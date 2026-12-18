@@ -3,7 +3,7 @@
 import { generateText } from '@/lib/ai/text-generator';
 import { fetchPageContentWithJina, searchWebWithJina } from '@/lib/ai/jina-scraper';
 import { buildOptimizedSearchQuery } from '@/lib/ai/device-query-optimizer';
-import { verifySession } from '@/actions/auth';
+import { requireAiAccess } from '@/lib/auth-guards';
 import { getDeviceAttributes } from '@/actions/device-attributes';
 import { cleanSpecValue } from '@/lib/devices/spec-normalizer';
 
@@ -42,8 +42,7 @@ async function getDeviceAttributesSchema() {
  */
 export async function generateDeviceData(deviceName, brand) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireAiAccess('device-data');
     if (!deviceName) throw new Error('Device name is required');
 
     const { detailedAttributes, schemaMap } = await getDeviceAttributesSchema();
@@ -135,8 +134,7 @@ export async function generateDeviceData(deviceName, brand) {
  */
 export async function generateDeviceDataFromUrl(url) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireAiAccess('device-url');
 
     const { title: pageTitle, text: cleanText } = await fetchPageContentWithJina(url, 30000);
     const { detailedAttributes, schemaMap } = await getDeviceAttributesSchema();
@@ -230,8 +228,7 @@ export async function generateDeviceDataFromUrl(url) {
  */
 export async function scrapeSourceUrl(url) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireAiAccess('scrape-url');
     if (!url) throw new Error('URL is required');
 
     const { title, text } = await fetchPageContentWithJina(url, 25000);
@@ -266,8 +263,7 @@ export async function generateDeviceOverviewNotebook({
   lengthStyle = 'standard'
 }) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireAiAccess('device-notebook');
 
     // Scrape any sources that do not yet have extracted text
     const processedSources = await Promise.all(
@@ -387,8 +383,7 @@ HTML FORMATTING REQUIREMENTS:
  */
 export async function generateSingleAttributeValue(deviceName, brand, attributeName, groupName = '') {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireAiAccess('device-attr', 60, 10);
     if (!attributeName) throw new Error('Attribute name is required');
 
     const system = `You are an authoritative smartphone database scraper and tech spec assistant for Sphinix Mobile.`;
@@ -433,8 +428,7 @@ REQUIREMENTS:
  */
 export async function searchSingleAttributeWithWeb(deviceName, brand, attributeName, groupName = '', customQueryOverride = '') {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireAiAccess('device-attr-web', 60, 10);
     if (!attributeName && !customQueryOverride) throw new Error('Attribute name or custom query is required');
 
     const dbAttributes = await getDeviceAttributes();
@@ -507,8 +501,7 @@ REQUIREMENTS:
  */
 export async function crossValidateDeviceSpecs(deviceName, brand, currentSpecs = {}, sourceUrls = []) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireAiAccess('device-audit');
     if (!sourceUrls || sourceUrls.length === 0) {
       throw new Error('At least one source URL is required for cross-validation');
     }

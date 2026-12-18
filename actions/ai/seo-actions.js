@@ -1,7 +1,7 @@
 'use server';
 
 import { generateText } from '@/lib/ai/text-generator';
-import { verifySession } from '@/actions/auth';
+import { requireAiAccess } from '@/lib/auth-guards';
 
 /**
  * -----------------------------------------------------------------------------
@@ -17,8 +17,7 @@ import { verifySession } from '@/actions/auth';
  */
 export async function generateSEOFromContent(htmlContent, currentTitle) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireAiAccess('seo-blog');
     if (!htmlContent || htmlContent.length > 50000) throw new Error('Content too large');
 
     const system = `You are an expert SEO specialist.`;
@@ -71,8 +70,7 @@ export async function generateSEOFromContent(htmlContent, currentTitle) {
  */
 export async function generateDeviceSEO(deviceName, brand, description) {
   try {
-    const user = await verifySession();
-    if (!user) throw new Error('Unauthorized');
+    await requireAiAccess('seo-device');
     if (!deviceName) throw new Error('Device name is required');
 
     const system = `You are an expert tech SEO specialist.`;

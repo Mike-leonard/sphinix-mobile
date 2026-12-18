@@ -1,5 +1,6 @@
 import { getSettings } from '@/actions/settings';
 import { isSameJson } from '@/components/StructuredData';
+import { serializeJsonLd } from '@/lib/security/sanitize';
 
 export async function generateMetadata() {
   const settings = await getSettings();
@@ -35,14 +36,16 @@ export default async function BlogsLayout({ children }) {
   const globalData = settings?.seo?.advanced?.globalStructuredData;
 
   const structuredData = rawData?.trim();
-  const shouldRender = structuredData && !isSameJson(globalData, structuredData);
+  const safeJsonLd = structuredData && !isSameJson(globalData, structuredData)
+    ? serializeJsonLd(structuredData)
+    : '';
 
   return (
     <>
-      {shouldRender && (
+      {safeJsonLd && (
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: structuredData }}
+          dangerouslySetInnerHTML={{ __html: safeJsonLd }}
         />
       )}
       {children}

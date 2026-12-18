@@ -8,6 +8,7 @@ import BlogContent from './_components/BlogContent';
 import RelatedArticles from './_components/RelatedArticles';
 import AdBanner from '@/components/ads/AdBanner';
 import { getPublishedBlogBySlug, getRelatedBlogs } from '@/actions/blogs';
+import { serializeJsonLd } from '@/lib/security/sanitize';
 
 /**
  * Generates dynamic SEO metadata for individual blog post pages.
@@ -81,7 +82,7 @@ export default async function BlogPostPage({ params }) {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
       <div className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">

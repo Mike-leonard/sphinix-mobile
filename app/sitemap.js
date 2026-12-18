@@ -73,7 +73,8 @@ export default async function sitemap() {
       return [];
     }
 
-    // Dynamic published smartphone detail pages
+    // Dynamic published smartphone detail pages + brand hub pages
+    let brandRoutes = [];
     let phoneRoutes = [];
     let publishedDevices = [];
     try {
@@ -96,16 +97,33 @@ export default async function sitemap() {
         ]
       });
 
+      const brandLatestMap = new Map();
       phoneRoutes = (publishedDevices || []).map((device) => {
         const brandSlug = generateBrandSlug(device.brandName || 'general');
         const deviceSlug = device.id;
+        const deviceDate = safeDate(device.updatedAt);
+
+        if (brandSlug && brandSlug !== 'general') {
+          const prevDate = brandLatestMap.get(brandSlug);
+          if (!prevDate || deviceDate > prevDate) {
+            brandLatestMap.set(brandSlug, deviceDate);
+          }
+        }
+
         return {
           url: `${baseUrl}/phones/${brandSlug}/${deviceSlug}`,
-          lastModified: safeDate(device.updatedAt),
+          lastModified: deviceDate,
           changeFrequency: 'weekly',
           priority: 0.8,
         };
       });
+
+      brandRoutes = Array.from(brandLatestMap.entries()).map(([brandSlug, lastModified]) => ({
+        url: `${baseUrl}/phones/${brandSlug}`,
+        lastModified,
+        changeFrequency: 'weekly',
+        priority: 0.85,
+      }));
     } catch (e) {
       console.error('Error generating phone sitemap routes:', e);
     }
@@ -137,7 +155,7 @@ export default async function sitemap() {
       for (const blog of publishedBlogs || []) {
         const blogSlug = generateBlogSlug(blog.title) || String(blog.id);
         if (!seenBlogSlugs.has(blogSlug)) {
-          seenBlogSlugs.add(blogSlug);
+          seenBlogSlugs.add(blogSlug); 
           blogRoutes.push({
             url: `${baseUrl}/blogs/${blogSlug}`,
             lastModified: safeDate(blog.updatedAt),
@@ -150,7 +168,7 @@ export default async function sitemap() {
       console.error('Error generating blog sitemap routes:', e);
     }
 
-    return [...staticRoutes, ...phoneRoutes, ...comparisonRoutes, ...blogRoutes];
+    return [...staticRoutes, ...brandRoutes, ...phoneRoutes, ...comparisonRoutes, ...blogRoutes];
   } catch (globalError) {
     console.error('Global error in sitemap generation:', globalError);
     // Return static routes so sitemap.xml NEVER throws 500 Internal Server Error

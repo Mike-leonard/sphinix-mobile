@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { verifySession } from './auth';
+import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
 import {
   getDeviceGroupsQuery,
   createDeviceGroupQuery,
@@ -42,11 +42,7 @@ export async function getDeviceGroups() {
  */
 export async function createDeviceGroup(newGroup) {
   try {
-    const user = await verifySession();
-    const role = typeof user === 'object' && user?.role ? user.role.toLowerCase() : (user === true ? 'admin' : '');
-    if (!user || !['admin', 'moderator', 'contentwriter'].includes(role)) {
-      return { success: false, error: 'Unauthorized.' };
-    }
+    await requireRole(ROLE_GROUPS.EDITORIAL, 'Unauthorized.');
 
     if (!newGroup || typeof newGroup !== 'string' || newGroup.trim() === '') {
       return { success: false, error: 'Group name is required' };
@@ -69,6 +65,7 @@ export async function createDeviceGroup(newGroup) {
     
     return { success: true, message: 'Group created successfully' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error creating group:', error);
     return { success: false, error: 'Failed to create group' };
   }
@@ -88,11 +85,7 @@ export async function createDeviceGroup(newGroup) {
  */
 export async function updateDeviceGroup(oldGroup, newGroup) {
   try {
-    const user = await verifySession();
-    const role = typeof user === 'object' && user?.role ? user.role.toLowerCase() : (user === true ? 'admin' : '');
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. ContentWriters cannot rename groups.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. ContentWriters cannot rename groups.');
 
     if (oldGroup.toLowerCase() === 'general') {
       return { success: false, error: 'Cannot rename the General group' };
@@ -123,6 +116,7 @@ export async function updateDeviceGroup(oldGroup, newGroup) {
     
     return { success: true, message: 'Group updated successfully' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error updating group:', error);
     return { success: false, error: 'Failed to update group' };
   }
@@ -141,11 +135,7 @@ export async function updateDeviceGroup(oldGroup, newGroup) {
  */
 export async function deleteDeviceGroup(groupToDelete) {
   try {
-    const user = await verifySession();
-    const role = typeof user === 'object' && user?.role ? user.role.toLowerCase() : (user === true ? 'admin' : '');
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. ContentWriters cannot delete groups.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. ContentWriters cannot delete groups.');
 
     if (groupToDelete.toLowerCase() === 'general') {
       return { success: false, error: 'Cannot delete the General group' };
@@ -163,6 +153,7 @@ export async function deleteDeviceGroup(groupToDelete) {
     
     return { success: true, message: 'Group deleted successfully' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error deleting group:', error);
     return { success: false, error: 'Failed to delete group' };
   }
@@ -181,11 +172,7 @@ export async function deleteDeviceGroup(groupToDelete) {
  */
 export async function reorderDeviceGroups(newGroupsOrder) {
   try {
-    const user = await verifySession();
-    const role = typeof user === 'object' && user?.role ? user.role.toLowerCase() : (user === true ? 'admin' : '');
-    if (!user || !['admin', 'moderator'].includes(role)) {
-      return { success: false, error: 'Unauthorized. ContentWriters cannot reorder groups.' };
-    }
+    await requireRole(ROLE_GROUPS.ADMIN_OR_MODERATOR, 'Unauthorized. ContentWriters cannot reorder groups.');
 
     if (!Array.isArray(newGroupsOrder)) {
       return { success: false, error: 'Invalid groups order' };
@@ -199,6 +186,7 @@ export async function reorderDeviceGroups(newGroupsOrder) {
     
     return { success: true, message: 'Groups reordered successfully' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error reordering groups:', error);
     return { success: false, error: 'Failed to reorder groups' };
   }

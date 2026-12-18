@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { verifySession } from './auth';
+import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
 import { getDeviceFiltersQuery, saveDeviceFiltersBatchQuery } from '@/queries/device-filters';
 
 /**
@@ -36,10 +36,35 @@ export async function getDeviceFilters() {
  */
 export async function saveDeviceFilters(filters) {
   try {
-    const user = await verifySession();
-    const role = typeof user === 'object' && user?.role ? user.role.toLowerCase() : (user === true ? 'admin' : '');
-    if (!user || !['admin', 'moderator', 'contentwriter'].includes(role)) {
-      return { success: false, error: 'Unauthorized. Admin, Moderator, or ContentWriter access required.' };
+    const user = await requireRole(
+      ROLE_GROUPS.EDITORIAL,
+      'Unauthorized. Admin, Moderator, or ContentWriter access required.'
+    );
+
+    if (!Array.isArray(filters)) {
+      return { success: false, error: 'Invalid filters payload' };
+    }
+
+    // Server-side enforcement for ContentWriter: can add new filters or add/modify filter terms,
+    // but cannot delete, rename, change attributeSlug, or reorder existing filters.
+    if (user.role.trim().toLowerCase() === 'contentwriter') {
+      const existingFilters = await getDeviceFiltersQuery();
+      const incomingById = new Map(filters.map((f, idx) => [f.id, { filter: f, index: idx }]));
+      let lastSeenIndex = -1;
+
+      for (const existing of existingFilters || []) {
+        const match = incomingById.get(existing.id);
+        if (!match) {
+          return { success: false, error: 'Unauthorized. ContentWriters cannot delete filters.' };
+        }
+        if (match.index < lastSeenIndex) {
+          return { success: false, error: 'Unauthorized. ContentWriters cannot reorder filters.' };
+        }
+        lastSeenIndex = match.index;
+        if (match.filter.title !== existing.title || match.filter.attributeSlug !== existing.attributeSlug) {
+          return { success: false, error: 'Unauthorized. ContentWriters cannot rename filters.' };
+        }
+      }
     }
 
     await saveDeviceFiltersBatchQuery(filters);
@@ -50,6 +75,7 @@ export async function saveDeviceFilters(filters) {
     
     return { success: true, message: 'Filters saved successfully to database' };
   } catch (error) {
+    if (error?.name === 'AuthorizationError') return { success: false, error: error.message };
     console.error('Error saving filters to database:', error);
     return { success: false, error: 'Failed to save filters' };
   }
