@@ -71,10 +71,12 @@ export default function DeviceQuickInfo({ device, quickSpecs, allAttributes = []
           return specsToRender.map((spec) => {
             const iconName = ICON_MAP[spec.slug] || 'Zap';
             const IconComponent = Icons[iconName] || Icons.Zap;
-            const rawVal = device?.specs?.[spec.slug];
-            const val = (typeof rawVal === 'string' && rawVal)
+            const rawQuickVal = device?.specs?.quickSpecs?.[spec.slug];
+            const rawTopVal = device?.specs?.[spec.slug];
+            const val = (typeof rawQuickVal === 'string' && rawQuickVal.trim())
               || quick[spec.slug]
-              || (typeof rawVal === 'number' ? String(rawVal) : null)
+              || (typeof rawTopVal === 'string' && rawTopVal.trim())
+              || (typeof rawTopVal === 'number' ? String(rawTopVal) : null)
               || 'Not specified';
 
             return (

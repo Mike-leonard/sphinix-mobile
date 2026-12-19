@@ -22,8 +22,12 @@ export default function DeviceQuickSpecs({ specs, onChange, allAttributes = [] }
           </div>
         ) : (
           quickSpecs.map((attr) => {
+            const quickVal = specs?.quickSpecs?.[attr.slug]
+              ?? (attr.slug === 'display' ? specs?.quickSpecs?.screen : attr.slug === 'screen' ? specs?.quickSpecs?.display : undefined);
             const rawVal = specs?.[attr.slug];
-            const displayVal = typeof rawVal === 'string' ? rawVal : (typeof specs?.quickSpecs?.[attr.slug] === 'string' ? specs.quickSpecs[attr.slug] : '');
+            const displayVal = typeof quickVal === 'string'
+              ? quickVal
+              : (typeof rawVal === 'string' ? rawVal : '');
 
             return (
               <div key={attr.id}>

@@ -43,13 +43,16 @@ const DEFAULT_DEVICE = {
     ebay: { url: '', price: '' }
   },
   specs: {
-    screen: '',
-    chipset: '',
-    camera: '',
-    battery: '',
-    ram: '',
-    storage: '',
-    os: ''
+    quickSpecs: {
+      screen: '',
+      display: '',
+      chipset: '',
+      camera: '',
+      battery: '',
+      ram: '',
+      storage: '',
+      os: ''
+    }
   },
   seo: {
     metaTitle: '',
@@ -165,7 +168,10 @@ export default function DeviceEditor({ initialDevice = null, brands = [], allAtt
         if (rawData.quickSpecs && typeof rawData.quickSpecs === 'object') {
           mergedSpecs = {
             ...mergedSpecs,
-            ...rawData.quickSpecs
+            quickSpecs: {
+              ...(mergedSpecs.quickSpecs || {}),
+              ...rawData.quickSpecs
+            }
           };
         }
 
@@ -305,7 +311,10 @@ export default function DeviceEditor({ initialDevice = null, brands = [], allAtt
     if (res.success && res.data) {
       let mergedSpecs = {
         ...formData.specs,
-        ...res.data.quickSpecs
+        quickSpecs: {
+          ...(formData.specs?.quickSpecs || {}),
+          ...(res.data.quickSpecs || {})
+        }
       };
       
       if (res.data.detailedSpecs) {
@@ -444,10 +453,27 @@ export default function DeviceEditor({ initialDevice = null, brands = [], allAtt
               <DeviceQuickSpecs 
                 specs={formData.specs} 
                 allAttributes={allAttributes}
-                onChange={(key, value) => setFormData(prev => ({ 
-                  ...prev, 
-                  specs: { ...prev.specs, [key]: value } 
-                }))} 
+                onChange={(key, value) => setFormData(prev => {
+                  const prevSpecs = prev.specs || {};
+                  const nextQuickSpecs = {
+                    ...(prevSpecs.quickSpecs || {}),
+                    [key]: value,
+                    ...(key === 'screen' ? { display: value } : {}),
+                    ...(key === 'display' ? { screen: value } : {}),
+                  };
+                  const nextSpecs = {
+                    ...prevSpecs,
+                    quickSpecs: nextQuickSpecs,
+                  };
+                  // Mirror top-level primitive ONLY if it does not collide with a detailed spec group object/array
+                  if (key === 'os' || key === 'ram' || typeof prevSpecs[key] === 'string') {
+                    nextSpecs[key] = value;
+                  }
+                  return {
+                    ...prev,
+                    specs: nextSpecs
+                  };
+                })} 
               />
               <DeviceDetailedSpecs 
                 specs={formData.specs}

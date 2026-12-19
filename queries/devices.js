@@ -22,6 +22,8 @@ export function formatDevice(device) {
     description: device.description ?? specsObj.description ?? '',
     expertRatings: device.expertRatings ?? specsObj.expertRatings ?? {},
     images: device.images ?? specsObj.images ?? ['', '', '', ''],
+    imageAlts: device.imageAlts ?? specsObj.imageAlts ?? ['', '', '', ''],
+    quickSpecs: specsObj.quickSpecs ?? {},
     affiliates: device.affiliates ?? specsObj.affiliates ?? {
       amazon: { url: '', price: '' },
       bestbuy: { url: '', price: '' },

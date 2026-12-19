@@ -19,15 +19,25 @@ export default function DeviceGalleryInputs({ formData, setFormData }) {
     : ['', '', '', ''];
 
   const handleUpdateImage = (idx, value) => {
-    const newImages = [...(formData.images || ['', '', '', ''])];
-    newImages[idx] = value;
-    setFormData({ ...formData, images: newImages });
+    setFormData((prev) => {
+      const newImages = Array.isArray(prev.images) ? [...prev.images] : ['', '', '', ''];
+      while (newImages.length <= idx) newImages.push('');
+      newImages[idx] = value;
+      return { ...prev, images: newImages };
+    });
   };
 
   const handleUpdateAlt = (idx, value) => {
-    const newAlts = [...imageAlts];
-    newAlts[idx] = value;
-    setFormData({ ...formData, imageAlts: newAlts });
+    setFormData((prev) => {
+      const prevAlts = Array.isArray(prev.imageAlts)
+        ? [...prev.imageAlts]
+        : typeof prev.imageAlts === 'object' && prev.imageAlts !== null
+        ? [prev.imageAlts[0] || '', prev.imageAlts[1] || '', prev.imageAlts[2] || '', prev.imageAlts[3] || '']
+        : ['', '', '', ''];
+      while (prevAlts.length <= idx) prevAlts.push('');
+      prevAlts[idx] = value;
+      return { ...prev, imageAlts: prevAlts };
+    });
   };
 
   const handleAutoSuggestAlt = (idx, label) => {

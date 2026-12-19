@@ -23,7 +23,10 @@ export default function DeviceEditorSidebar({ formData, setFormData }) {
     if (res.success && res.data) {
       const mergedSpecs = {
         ...formData.specs,
-        ...res.data.quickSpecs
+        quickSpecs: {
+          ...(formData.specs?.quickSpecs || {}),
+          ...(res.data.quickSpecs || {})
+        }
       };
       
       if (res.data.detailedSpecs) {
