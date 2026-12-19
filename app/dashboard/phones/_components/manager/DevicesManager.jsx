@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useTransition } from 'react';
+import React, { useState, useMemo, useTransition, useEffect } from 'react';
 import { deleteDevice, trashDevice, restoreDevice, getDevices, updateDevice } from '@/actions/devices';
 
 import DeviceTabsRoute from './DeviceTabsRoute';
@@ -8,6 +8,25 @@ import DevicesToolbar from './DevicesToolbar';
 import DevicesTable from './DevicesTable';
 import DevicesPagination from './DevicesPagination';
 import DevicesConfirmModal from './DevicesConfirmModal';
+
+const SORT_FIELDS = ['name', 'brand', 'price', 'status', 'createdAt'];
+const SORT_ORDERS = ['asc', 'desc'];
+const SORT_STORAGE_KEY = 'sphinix:devices-sort';
+
+function readStoredSort() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(SORT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (!SORT_FIELDS.includes(parsed.sortField)) return null;
+    if (!SORT_ORDERS.includes(parsed.sortOrder)) return null;
+    return { sortField: parsed.sortField, sortOrder: parsed.sortOrder };
+  } catch {
+    return null;
+  }
+}
 
 export default function DevicesManager({ initialDevices, initialBrands = [] }) {
   const [devices, setDevices] = useState(initialDevices);
@@ -17,6 +36,14 @@ export default function DevicesManager({ initialDevices, initialBrands = [] }) {
   const [sortField, setSortField] = useState('name');
   const [sortOrder, setSortOrder] = useState('asc');
   const [currentPage, setCurrentPage] = useState(1);
+
+  useEffect(() => {
+    const stored = readStoredSort();
+    if (stored) {
+      setSortField(stored.sortField);
+      setSortOrder(stored.sortOrder);
+    }
+  }, []);
   const itemsPerPage = 12;
   const [activeRowId, setActiveRowId] = useState(null);
 
@@ -162,6 +189,13 @@ export default function DevicesManager({ initialDevices, initialBrands = [] }) {
     setSortField(nextField);
     setSortOrder(nextOrder);
     setCurrentPage(1);
+
+    try {
+      window.localStorage.setItem(
+        SORT_STORAGE_KEY,
+        JSON.stringify({ sortField: nextField, sortOrder: nextOrder })
+      );
+    } catch {}
 
     startTransition(async () => {
       const fetched = await getDevices({
