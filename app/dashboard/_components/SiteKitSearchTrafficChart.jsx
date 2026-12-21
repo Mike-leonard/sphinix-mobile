@@ -1,86 +1,225 @@
 'use client';
 
-import React from 'react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { TrendingUp, TrendingDown } from 'lucide-react';
-import { Button } from "@/components/ui/button";
+import React, { useState } from 'react';
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  Legend,
+} from 'recharts';
+import { AlertCircle, ExternalLink } from 'lucide-react';
+import { formatRatioPercent } from '@/lib/analytics/metrics-helpers';
+import SiteKitDeltaBadge from './SiteKitDeltaBadge';
 
-export default function SiteKitSearchTrafficChart({ data }) {
-  const impressions = data?.impressions ?? 0;
-  const clicks = data?.clicks ?? 0;
-  const uniqueVisitors = data?.uniqueVisitors ?? 0;
-  const searchTrafficChartData = Array.isArray(data?.searchTrafficChartData) ? data.searchTrafficChartData : [];
+export default function SiteKitSearchTrafficChart({ gsc, meta }) {
+  const [selectedMetric, setSelectedMetric] = useState('impressions'); // 'impressions' | 'clicks' | 'position'
+
+  if (!gsc?.ok || !gsc.data) {
+    return (
+      <div
+        role="alert"
+        className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 p-5 flex items-start gap-3 text-sm text-rose-800 dark:text-rose-200"
+      >
+        <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+        <div>
+          <p className="font-bold">Google Search Console Data Unavailable</p>
+          <p className="text-xs mt-1">{gsc?.error || 'Could not load Search Console report.'}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const { totals, deltas, searchTrend = [] } = gsc.data;
+
+  const metricMeta = {
+    impressions: {
+      title: 'Impressions',
+      currentKey: 'impressions',
+      previousKey: 'previousImpressions',
+      stroke: '#5c6bc0',
+      prevStroke: '#9fa8da',
+      reversed: false,
+    },
+    clicks: {
+      title: 'Clicks',
+      currentKey: 'clicks',
+      previousKey: 'previousClicks',
+      stroke: '#188038',
+      prevStroke: '#81c995',
+      reversed: false,
+    },
+    position: {
+      title: 'Average Position (lower is better)',
+      currentKey: 'position',
+      previousKey: 'previousPosition',
+      stroke: '#0d9488',
+      prevStroke: '#99f6e4',
+      reversed: true,
+    },
+  };
+
+  const activeConfig = metricMeta[selectedMetric];
+
+  const kpiCards = [
+    {
+      id: 'impressions',
+      label: 'Total Impressions',
+      value: totals.impressions.toLocaleString(),
+      delta: deltas?.impressions,
+      selectable: true,
+      accent: 'bg-indigo-500',
+    },
+    {
+      id: 'clicks',
+      label: 'Total Clicks',
+      value: totals.clicks.toLocaleString(),
+      delta: deltas?.clicks,
+      selectable: true,
+      accent: 'bg-emerald-500',
+    },
+    {
+      id: 'ctr',
+      label: 'Average CTR',
+      value: formatRatioPercent(totals.ctr),
+      delta: deltas?.ctr,
+      selectable: false,
+      accent: 'bg-amber-500',
+    },
+    {
+      id: 'position',
+      label: 'Average Position',
+      value: totals.position > 0 ? `#${totals.position.toFixed(1)}` : '—',
+      delta: deltas?.position,
+      selectable: true,
+      accent: 'bg-teal-500',
+      hint: 'Lower rank number is better',
+    },
+  ];
 
   return (
-    <div className="flex flex-col">
-      <div className="p-6 border-b border-slate-100 dark:border-slate-800">
-        <h3 className="text-lg font-medium text-slate-800 dark:text-white">Search traffic over the last 28 days</h3>
-      </div>
-      
-      <div className="flex flex-col lg:flex-row border-b border-slate-100 dark:border-slate-800">
-        {/* Metric 1 */}
-        <div className="flex-1 p-6 border-b lg:border-b-0 lg:border-r border-slate-100 dark:border-slate-800 text-center relative">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-indigo-500"></div>
-          <div className="text-sm text-slate-500 mb-2">Total Impressions</div>
-          <div className="text-4xl font-light text-slate-800 dark:text-white mb-2">{impressions}</div>
-          <div className="flex items-center justify-center gap-1 text-sm text-emerald-600 font-medium">
-            <TrendingUp className="w-4 h-4" /> 13.5%
-          </div>
-        </div>
-
-        {/* Metric 2 */}
-        <div className="flex-1 p-6 border-b lg:border-b-0 lg:border-r border-slate-100 dark:border-slate-800 text-center hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors">
-          <div className="text-sm text-slate-500 mb-2">Total Clicks</div>
-          <div className="text-4xl font-light text-slate-800 dark:text-white mb-2">{clicks}</div>
-          <div className="flex items-center justify-center gap-1 text-sm text-rose-600 font-medium">
-            <TrendingDown className="w-4 h-4" /> 16.7%
-          </div>
-        </div>
-
-        {/* Metric 3 */}
-        <div className="flex-1 p-6 border-b lg:border-b-0 lg:border-r border-slate-100 dark:border-slate-800 text-center hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors">
-          <div className="text-sm text-slate-500 mb-2">Unique Visitors from Search</div>
-          <div className="text-4xl font-light text-slate-800 dark:text-white mb-2">{uniqueVisitors}</div>
-          <div className="flex items-center justify-center gap-1 text-sm text-rose-600 font-medium">
-            <TrendingDown className="w-4 h-4" /> 25%
-          </div>
-        </div>
-
-        {/* Action Box */}
-        <div className="flex-1 p-6 bg-slate-50 dark:bg-slate-800/30">
-          <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-4 rounded-lg shadow-sm">
-            <div className="text-sm font-medium text-slate-700 dark:text-slate-200 mb-3">Key Events completed</div>
-            <div className="h-16 flex items-end gap-1 mb-3">
-              <div className="flex-1 bg-slate-200 dark:bg-slate-700 h-[20%] rounded-sm"></div>
-              <div className="flex-1 bg-slate-200 dark:bg-slate-700 h-[30%] rounded-sm"></div>
-              <div className="flex-1 bg-slate-200 dark:bg-slate-700 h-[25%] rounded-sm"></div>
-              <div className="flex-1 bg-slate-200 dark:bg-slate-700 h-[50%] rounded-sm"></div>
-              <div className="flex-1 bg-slate-200 dark:bg-slate-700 h-[80%] rounded-sm"></div>
-            </div>
-          </div>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-4 mb-4">Set up key events to track how well your site fulfills your business objectives</p>
-          <Button size="sm" className="bg-[#1e8e3e] hover:bg-[#177231] text-white w-full rounded-full">Set up key events</Button>
-        </div>
+    <div className="space-y-5">
+      {/* 4 Real Search Console KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {kpiCards.map((card) => {
+          const isSelected = card.selectable && selectedMetric === card.id;
+          const Tag = card.selectable ? 'button' : 'div';
+          return (
+            <Tag
+              key={card.id}
+              {...(card.selectable
+                ? {
+                    type: 'button',
+                    onClick: () => setSelectedMetric(card.id),
+                    'aria-pressed': isSelected,
+                  }
+                : {})}
+              className={`relative text-left p-4 rounded-xl border transition-all overflow-hidden ${
+                isSelected
+                  ? 'bg-slate-50 dark:bg-slate-800/70 border-brand-500/70 ring-1 ring-brand-500/30'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+              } ${card.selectable ? 'cursor-pointer hover:border-brand-400' : ''}`}
+            >
+              {isSelected && <div className={`absolute top-0 left-0 right-0 h-1 ${card.accent}`} />}
+              <div className="text-xs font-medium text-slate-600 dark:text-slate-400">{card.label}</div>
+              <div className="text-2xl font-bold text-slate-900 dark:text-white my-1.5">
+                {card.value}
+              </div>
+              <SiteKitDeltaBadge delta={card.delta} compact />
+              {card.hint && (
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{card.hint}</div>
+              )}
+            </Tag>
+          );
+        })}
       </div>
 
-      <div className="p-6 h-[400px] w-full">
-        <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={searchTrafficChartData} margin={{ top: 20, right: 30, left: -20, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" strokeOpacity={0.5} />
-            <XAxis dataKey="date" axisLine={{ stroke: '#cbd5e1' }} tickLine={false} tick={{fill: '#64748b', fontSize: 12}} dy={10} minTickGap={30} />
-            <YAxis axisLine={false} tickLine={false} tick={{fill: '#64748b', fontSize: 12}} />
-            <Tooltip 
-              contentStyle={{ borderRadius: '8px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-            />
-            <Legend iconType="plainline" wrapperStyle={{ fontSize: '13px', paddingBottom: '20px' }} verticalAlign="top" align="left" />
-            <Line type="monotone" name="Impressions" dataKey="current" stroke="#5c6bc0" strokeWidth={2} dot={false} activeDot={{ r: 6 }} />
-            <Line type="monotone" name="Previous period" dataKey="previous" stroke="#8c9eff" strokeWidth={2} strokeDasharray="5 5" dot={false} />
-          </LineChart>
-        </ResponsiveContainer>
+      {/* Dated Trend Chart (Current vs Previous Period) */}
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+            {activeConfig.title} — Current vs. Previous {meta?.days || 28} Days
+          </h3>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            Search Console data may trail by 1–2 days
+          </span>
+        </div>
+
+        {searchTrend.length === 0 ? (
+          <div className="h-[250px] flex items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-sm text-slate-500">
+            No Search Console daily trend points for this period.
+          </div>
+        ) : (
+          <div className="h-[250px] w-full" aria-label={`Search Console ${activeConfig.title} trend chart`}>
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={searchTrend} margin={{ top: 10, right: 16, left: 0, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#cbd5e1" strokeOpacity={0.4} />
+                <XAxis
+                  dataKey="date"
+                  axisLine={{ stroke: '#cbd5e1' }}
+                  tickLine={false}
+                  tick={{ fill: '#64748b', fontSize: 11 }}
+                  minTickGap={24}
+                />
+                <YAxis
+                  axisLine={false}
+                  tickLine={false}
+                  reversed={activeConfig.reversed}
+                  allowDecimals={selectedMetric === 'position'}
+                  width={40}
+                  tick={{ fill: '#64748b', fontSize: 11 }}
+                />
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: '10px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '12px',
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '6px' }} />
+                <Line
+                  type="monotone"
+                  name={`${activeConfig.title} (Current)`}
+                  dataKey={activeConfig.currentKey}
+                  stroke={activeConfig.stroke}
+                  strokeWidth={2}
+                  dot={false}
+                  activeDot={{ r: 5 }}
+                />
+                <Line
+                  type="monotone"
+                  name="Previous Period"
+                  dataKey={activeConfig.previousKey}
+                  stroke={activeConfig.prevStroke}
+                  strokeWidth={2}
+                  strokeDasharray="5 5"
+                  dot={false}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </div>
-      
-      <div className="p-4 bg-slate-50 dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500">
-        Source: <a href="https://search.google.com/search-console" target="_blank" rel="noopener noreferrer" className="text-[#1a73e8] hover:underline flex items-center gap-1 inline-flex">Search Console <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg></a>
+
+      {/* Footer Attribution */}
+      <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
+        <span>
+          Source: Google Search Console{meta?.searchConsoleUrl ? ` (${meta.searchConsoleUrl})` : ''}
+        </span>
+        {meta?.gscUrl && (
+          <a
+            href={meta.gscUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-brand-600 dark:text-brand-400 font-medium hover:underline inline-flex items-center gap-1"
+          >
+            Open Search Console
+            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+          </a>
+        )}
       </div>
     </div>
   );
