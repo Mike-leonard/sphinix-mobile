@@ -69,7 +69,7 @@ export default async function DeviceDetailsPage({ params }) {
     getPublishedDeviceById(deviceSlug),
     getRatingBars(),
     getDeviceAttributes(),
-    publishedDevices({ limit: 12 })
+    publishedDevices({ limit: 80 })
   ]);
 
   if (!device || device.status !== 'published') {

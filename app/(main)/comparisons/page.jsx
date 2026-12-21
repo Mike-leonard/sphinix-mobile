@@ -1,5 +1,5 @@
 import { permanentRedirect } from 'next/navigation';
-import { buildComparisonSlug } from '@/lib/devices/comparison-helpers';
+import { buildComparisonSlug, resolveComparisonDeviceIds } from '@/lib/devices/comparison-helpers';
 
 /**
  * Backward compatibility route for legacy `/comparisons` URLs.
@@ -17,8 +17,10 @@ export default async function LegacyComparisonsPage({ searchParams }) {
     ids = String(resolvedParams.q).split(',').filter(Boolean);
   }
 
-  if (ids.length > 0) {
-    const canonicalSlug = buildComparisonSlug(ids);
+  const resolvedIds = resolveComparisonDeviceIds(ids);
+
+  if (resolvedIds.length > 0) {
+    const canonicalSlug = buildComparisonSlug(resolvedIds);
     if (canonicalSlug) {
       permanentRedirect(`/compare/${canonicalSlug}`);
     }

@@ -128,7 +128,7 @@ export default async function sitemap() {
       console.error('Error generating phone sitemap routes:', e);
     }
 
-    // Dynamic published smartphone comparison pages
+    // Dynamic published smartphone comparison pages (curated Tiers 1-3 first, then balanced rivals/siblings)
     let comparisonRoutes = [];
     try {
       const comparisonPairs = generateComparisonPairs(publishedDevices || [], 60);
@@ -136,7 +136,7 @@ export default async function sitemap() {
         url: `${baseUrl}/compare/${pair.slug}`,
         lastModified: safeDate(pair.updatedAt),
         changeFrequency: 'weekly',
-        priority: 0.85,
+        priority: pair.tier === 1 ? 0.9 : 0.85,
       }));
     } catch (e) {
       console.error('Error generating comparison sitemap routes:', e);
