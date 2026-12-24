@@ -185,7 +185,8 @@ export default function DeviceEditor({ initialDevice = null, brands = [], allAtt
         const knownNonSpecRootKeys = new Set([
           'name', 'brand', 'price', 'isNew', 'isTopRated', 'status',
           'allowReviews', 'description', 'expertRatings', 'images', 'imageAlts',
-          'affiliates', 'seo', '_meta', 'rating', 'id'
+          'affiliates', 'seo', '_meta', 'rating', 'id',
+          'specs', 'quickSpecs', 'detailedSpecs'
         ]);
 
         for (const [key, val] of Object.entries(rawData)) {

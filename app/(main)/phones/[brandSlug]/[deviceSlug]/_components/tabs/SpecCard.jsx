@@ -6,7 +6,7 @@ const BoolIcon = ({ value }) => value
   : <XCircle className="w-5 h-5 fill-red-500 text-white border-none" />;
 
 export function SpecRow({ label, value }) {
-  if (value === undefined || value === null) return null;
+  if (value === undefined || value === null || typeof value === 'object') return null;
   if (typeof value === 'string' && (value.trim() === '?' || value.trim() === '')) return null;
   
   let displayValue = value;
