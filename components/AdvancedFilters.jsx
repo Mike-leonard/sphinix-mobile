@@ -1,9 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 
-export default function AdvancedFilters({ 
+function AdvancedFiltersInner({ 
   isOpen = true, 
   filters = [], 
   selectedFilters: propSelectedFilters, 
@@ -90,5 +90,13 @@ export default function AdvancedFilters({
         })}
       </div>
     </div>
+  );
+}
+
+export default function AdvancedFilters(props) {
+  return (
+    <Suspense fallback={null}>
+      <AdvancedFiltersInner {...props} />
+    </Suspense>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -9,7 +9,25 @@ import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { publishedDevices } from '@/actions/devices';
 import { publishedBlogs } from '@/actions/blogs';
 
-export function Search({ searchQuery: propQuery, setSearchQuery: propSetQuery }) {
+let cachedSearchIndexPromise = null;
+
+async function loadPublicSearchIndex() {
+  if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
+    return null;
+  }
+  if (!cachedSearchIndexPromise) {
+    cachedSearchIndexPromise = window
+      .fetch('/api/search-index', { cache: 'force-cache' })
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => {
+        cachedSearchIndexPromise = null;
+        return null;
+      });
+  }
+  return cachedSearchIndexPromise;
+}
+
+function SearchInner({ searchQuery: propQuery, setSearchQuery: propSetQuery }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -68,8 +86,56 @@ export function Search({ searchQuery: propQuery, setSearchQuery: propSetQuery })
 
     async function executeSearch() {
       const results = [];
+      const qLower = debouncedQuery.toLowerCase();
 
-      // 1. Search Devices (via server action on-demand from PostgreSQL)
+      // Primary path: filter against CDN-cached lightweight JSON snapshot (~6 KB, 0 per-keystroke DB egress)
+      const snapshot = await loadPublicSearchIndex();
+      if (snapshot && Array.isArray(snapshot.devices) && Array.isArray(snapshot.blogs)) {
+        if (activeScope === "All" || activeScope === "Phones") {
+          const matchedDevices = snapshot.devices
+            .filter((p) =>
+              (p.name || '').toLowerCase().includes(qLower) ||
+              (p.brand || '').toLowerCase().includes(qLower)
+            )
+            .slice(0, 5)
+            .map((p) => ({
+              type: 'device',
+              id: p.id,
+              slug: p.slug || p.id,
+              brand: p.brand,
+              title: p.name,
+              subtitle: p.brand,
+              icon: Smartphone
+            }));
+          results.push(...matchedDevices);
+        }
+
+        if (activeScope === "All" || activeScope === "Blogs") {
+          const matchedBlogs = snapshot.blogs
+            .filter((b) =>
+              (b.title || '').toLowerCase().includes(qLower) ||
+              (b.category || '').toLowerCase().includes(qLower)
+            )
+            .slice(0, 5)
+            .map((b) => ({
+              type: 'blog',
+              id: b.id,
+              slug: b.slug || b.id,
+              title: b.title,
+              subtitle: `Blog • ${b.category || 'General'}`,
+              icon: FileText
+            }));
+          results.push(...matchedBlogs);
+        }
+
+        if (!isCancelled) {
+          setSearchResults(results.slice(0, 10));
+          setIsSearching(false);
+        }
+        return;
+      }
+
+      // Fallback path: cached server actions when snapshot endpoint is unavailable
       if (activeScope === "All" || activeScope === "Phones") {
         try {
           const devices = await publishedDevices({ limit: 5, query: debouncedQuery });
@@ -90,7 +156,6 @@ export function Search({ searchQuery: propQuery, setSearchQuery: propSetQuery })
         }
       }
 
-      // 2. Search Published Blogs (via server action on-demand from PostgreSQL)
       if (activeScope === "All" || activeScope === "Blogs") {
         try {
           const blogs = await publishedBlogs({ query: debouncedQuery, limit: 5 });
@@ -283,5 +348,19 @@ export function Search({ searchQuery: propQuery, setSearchQuery: propSetQuery })
         )}
       </div>
     </div>
+  );
+}
+
+export function Search(props) {
+  return (
+    <Suspense
+      fallback={
+        <div className="relative flex-1 w-full">
+          <div className="h-10 w-full rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
+        </div>
+      }
+    >
+      <SearchInner {...props} />
+    </Suspense>
   );
 }

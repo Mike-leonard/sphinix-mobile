@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
+import { CACHE_TAGS, safeRevalidateTags } from '@/lib/db/cache-tags';
 import { getDeviceFiltersQuery, saveDeviceFiltersBatchQuery } from '@/queries/device-filters';
 
 /**
@@ -72,6 +73,7 @@ export async function saveDeviceFilters(filters) {
     revalidatePath('/dashboard/phones');
     revalidatePath('/dashboard/phones/filters');
     revalidatePath('/phones');
+    safeRevalidateTags(CACHE_TAGS.FILTERS);
     
     return { success: true, message: 'Filters saved successfully to database' };
   } catch (error) {

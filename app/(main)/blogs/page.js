@@ -6,6 +6,8 @@ import BlogList from './_components/BlogList';
 import { publishedBlogs, publishedBlogsCount } from '@/actions/blogs';
 import { getSettings } from '@/actions/settings';
 
+export const revalidate = 3600;
+
 export default async function BlogsPage({ searchParams }) {
   const resolvedSearchParams = await searchParams;
   const page = parseInt(resolvedSearchParams?.page || "1", 10);

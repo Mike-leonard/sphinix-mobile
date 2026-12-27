@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
+import { CACHE_TAGS, safeRevalidateTags } from '@/lib/db/cache-tags';
 import { 
   getAllBlogs, 
   getBlogById as getBlogByIdQuery, 
@@ -278,6 +279,9 @@ export async function createBlog(formData) {
 
     revalidatePath('/dashboard/blogs');
     revalidatePath('/blogs');
+    revalidatePath('/');
+    revalidatePath('/sitemap.xml');
+    safeRevalidateTags(CACHE_TAGS.BLOGS, CACHE_TAGS.SEARCH_INDEX);
 
     return { success: true, message: 'Blog post created successfully' };
   } catch (error) {
@@ -319,6 +323,9 @@ export async function updateBlog(id, formData) {
     revalidatePath('/dashboard/blogs');
     revalidatePath(`/blogs/${id}`);
     revalidatePath('/blogs');
+    revalidatePath('/');
+    revalidatePath('/sitemap.xml');
+    safeRevalidateTags(CACHE_TAGS.BLOGS, CACHE_TAGS.SEARCH_INDEX);
 
     return { success: true, message: 'Blog post updated successfully' };
   } catch (error) {
@@ -346,6 +353,9 @@ export async function trashBlog(id) {
 
     revalidatePath('/dashboard/blogs');
     revalidatePath('/blogs');
+    revalidatePath('/');
+    revalidatePath('/sitemap.xml');
+    safeRevalidateTags(CACHE_TAGS.BLOGS, CACHE_TAGS.SEARCH_INDEX);
 
     return { success: true, message: 'Blog moved to trash' };
   } catch (error) {
@@ -373,6 +383,9 @@ export async function restoreBlog(id) {
 
     revalidatePath('/dashboard/blogs');
     revalidatePath('/blogs');
+    revalidatePath('/');
+    revalidatePath('/sitemap.xml');
+    safeRevalidateTags(CACHE_TAGS.BLOGS, CACHE_TAGS.SEARCH_INDEX);
 
     return { success: true, message: 'Blog restored as draft' };
   } catch (error) {
@@ -403,6 +416,9 @@ export async function deleteBlog(id) {
 
     revalidatePath('/dashboard/blogs');
     revalidatePath('/blogs');
+    revalidatePath('/');
+    revalidatePath('/sitemap.xml');
+    safeRevalidateTags(CACHE_TAGS.BLOGS, CACHE_TAGS.SEARCH_INDEX);
 
     return { success: true, message: 'Blog post deleted successfully' };
   } catch (error) {
@@ -433,6 +449,7 @@ export async function updateBlogCategoryAction(oldCategory, newCategory) {
 
     revalidatePath('/dashboard/blogs');
     revalidatePath('/blogs');
+    safeRevalidateTags(CACHE_TAGS.BLOGS, CACHE_TAGS.CATEGORIES, CACHE_TAGS.SEARCH_INDEX);
 
     return { success: true };
   } catch (error) {
@@ -477,6 +494,7 @@ export async function duplicateBlog(id) {
 
     revalidatePath('/dashboard/blogs');
     revalidatePath('/blogs');
+    safeRevalidateTags(CACHE_TAGS.BLOGS, CACHE_TAGS.SEARCH_INDEX);
 
     return { success: true, data: newBlog, message: 'Blog duplicated successfully' };
   } catch (error) {

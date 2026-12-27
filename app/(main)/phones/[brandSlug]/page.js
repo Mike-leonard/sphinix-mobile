@@ -8,8 +8,10 @@ import RightSidebar from '@/components/sidebar/RightSidebar';
 import DeviceCatalogView from '../_components/DeviceCatalogView';
 import { getDeviceBrandBySlug, getDeviceBrands } from '@/actions/device-brands';
 import { getDeviceFilters } from '@/actions/device-filters';
-import { publishedDevices, publishedDevicesCount, getDeviceViewMode } from '@/actions/devices';
+import { publishedDevices, publishedDevicesCount } from '@/actions/devices';
 import { getSettings } from '@/actions/settings';
+
+export const revalidate = 3600;
 import { rawOrigin } from '@/lib/utils';
 import { serializeJsonLd } from '@/lib/security/sanitize';
 import { getBrandSeoContent } from '@/lib/devices/brandSeoContent';
@@ -97,13 +99,9 @@ export default async function BrandLandingPage({ params, searchParams }) {
     });
   }
 
-  // 1. Fetch settings and current saved viewMode from cookies
-  const [settings, cookieViewMode] = await Promise.all([
-    getSettings(),
-    getDeviceViewMode()
-  ]);
-
-  const viewMode = cookieViewMode || 'grid';
+  // 1. Fetch cached site settings (viewMode restored client-side so brand hubs remain ISR/CDN-cacheable)
+  const settings = await getSettings();
+  const viewMode = 'grid';
   const ITEMS_PER_PAGE = settings?.appearance?.phones?.deviceLimit ?? settings?.appearance?.devices?.deviceLimit ?? 12;
   const deviceCardSpecLimit = settings?.appearance?.phones?.deviceCardSpecLimit ?? settings?.appearance?.devices?.deviceCardSpecLimit ?? 3;
   const freq = settings?.advertisements?.injectionFrequency?.phonesPageGrid || 6;

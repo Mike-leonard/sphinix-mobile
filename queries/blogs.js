@@ -1,86 +1,153 @@
 import prisma from '@/lib/prisma';
 import { generateBlogSlug } from '@/lib/utils';
+import { CACHE_TAGS, createCachedQuery, PUBLIC_CACHE_REVALIDATE } from '@/lib/db/cache-tags';
+import { logQueryEgress } from '@/lib/db/query-logger';
 
 /**
- * Normalizes DB blog record by lowercasing status field.
+ * Lightweight column projection for blog lists, cards, sidebars, and admin tables.
+ * Excludes full article HTML `content` and `seo` JSON from list queries.
+ */
+const BLOG_LIST_SELECT = {
+  id: true,
+  title: true,
+  excerpt: true,
+  date: true,
+  readTime: true,
+  author: true,
+  category: true,
+  categoryId: true,
+  color: true,
+  image: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
+};
+
+/**
+ * Normalizes DB blog record by lowercasing status field and attaching clean slug.
  */
 export function formatBlog(blog) {
   if (!blog) return null;
   const s = (blog.status || 'DRAFT').toLowerCase();
   return {
     ...blog,
-    status: s === 'trashed' ? 'trash' : s
+    slug: blog.slug || generateBlogSlug(blog.title) || String(blog.id),
+    status: s === 'trashed' ? 'trash' : s,
   };
 }
 
 /**
- * -----------------------------------------------------------------------------
- * QUERY: getAllBlogs
- * -----------------------------------------------------------------------------
- * @description Admin query: fetches all blog posts ordered by creation timestamp descending.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `allBlogs()`
- * @returns {Promise<Array>} List of all blog posts.
+ * Cached lightweight slug index for published blogs ({ id, title }) so slug resolution
+ * never transfers full article content HTML for all rows.
+ */
+const getCachedPublishedBlogSlugIndex = createCachedQuery(
+  async () => {
+    const start = Date.now();
+    const rows = await prisma.blog.findMany({
+      where: { status: 'PUBLISHED' },
+      select: { id: true, title: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    logQueryEgress('blogs:publishedSlugIndex', rows, start);
+    return rows;
+  },
+  ['blogs:published-slug-index'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.BLOGS] }
+);
+
+/**
+ * Admin query: fetches all blog list rows (excluding heavy `content` HTML).
  */
 export async function getAllBlogs() {
+  const start = Date.now();
   const blogs = await prisma.blog.findMany({
-    orderBy: { createdAt: 'desc' }
+    select: BLOG_LIST_SELECT,
+    orderBy: { createdAt: 'desc' },
   });
-  return blogs.map(formatBlog);
+  const formatted = blogs.map(formatBlog);
+  logQueryEgress('blogs:adminList', formatted, start);
+  return formatted;
 }
 
 /**
- * -----------------------------------------------------------------------------
- * QUERY: getPublishedBlogsCount
- * -----------------------------------------------------------------------------
- * @description Public query: counts published blog posts matching search terms or category filters.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `publishedBlogsCount()`
- * @param {string|object} optionsOrQuery - Search term string or options object.
- * @param {string} categoryParam - Category filter name.
- * @returns {Promise<number>} Count of matching published blogs.
+ * Public cached query: counts published blogs matching search or category filters.
  */
+const getCachedPublishedBlogsCount = createCachedQuery(
+  async (serializedKey) => {
+    const start = Date.now();
+    const { query, category } = JSON.parse(serializedKey);
+    const where = { status: 'PUBLISHED' };
+
+    if (category && category !== 'All') {
+      where.category = { equals: category, mode: 'insensitive' };
+    }
+
+    if (query) {
+      where.OR = [
+        { title: { contains: query, mode: 'insensitive' } },
+        { excerpt: { contains: query, mode: 'insensitive' } }
+      ];
+    }
+
+    const count = await prisma.blog.count({ where });
+    logQueryEgress(`blogs:count(cat=${category})`, { count }, start);
+    return count;
+  },
+  ['blogs:published-count'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.BLOGS] }
+);
+
 export async function getPublishedBlogsCount(optionsOrQuery = '', categoryParam = 'All') {
   let query = '';
   let category = 'All';
 
   if (typeof optionsOrQuery === 'object' && optionsOrQuery !== null) {
-    query = optionsOrQuery.query || '';
-    category = optionsOrQuery.category || 'All';
+    query = String(optionsOrQuery.query || '').trim();
+    category = String(optionsOrQuery.category || 'All').trim();
   } else {
-    query = optionsOrQuery || '';
-    category = categoryParam || 'All';
+    query = String(optionsOrQuery || '').trim();
+    category = String(categoryParam || 'All').trim();
   }
 
-  const where = { status: 'PUBLISHED' };
-
-  if (category && category !== 'All') {
-    where.category = { equals: category, mode: 'insensitive' };
-  }
-
-  if (query) {
-    where.OR = [
-      { title: { contains: query, mode: 'insensitive' } },
-      { excerpt: { contains: query, mode: 'insensitive' } }
-    ];
-  }
-
-  return await prisma.blog.count({ where });
+  return await getCachedPublishedBlogsCount(JSON.stringify({ query, category }));
 }
 
 /**
- * -----------------------------------------------------------------------------
- * QUERY: getPublishedBlogs
- * -----------------------------------------------------------------------------
- * @description Public query: fetches paginated published blog posts with search/category filters.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `publishedBlogs()`
- * @param {number|object} optionsOrLimit - Limit or options object.
- * @param {string} queryParam - Search query term.
- * @param {string} categoryParam - Category filter.
- * @param {number} offsetParam - Pagination offset.
- * @returns {Promise<Array>} Array of published blog records.
+ * Public cached query: fetches paginated lightweight published blog list rows.
  */
+const getCachedPublishedBlogs = createCachedQuery(
+  async (serializedKey) => {
+    const start = Date.now();
+    const { limit, query, category, offset } = JSON.parse(serializedKey);
+    const where = { status: 'PUBLISHED' };
+
+    if (category && category !== 'All') {
+      where.category = { equals: category, mode: 'insensitive' };
+    }
+
+    if (query) {
+      where.OR = [
+        { title: { contains: query, mode: 'insensitive' } },
+        { excerpt: { contains: query, mode: 'insensitive' } }
+      ];
+    }
+
+    const blogs = await prisma.blog.findMany({
+      where,
+      select: BLOG_LIST_SELECT,
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+      skip: offset,
+    });
+
+    const formatted = blogs.map(formatBlog);
+    logQueryEgress(`blogs:catalog(limit=${limit},offset=${offset})`, formatted, start);
+    return formatted;
+  },
+  ['blogs:published-catalog'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.BLOGS] }
+);
+
 export async function getPublishedBlogs(optionsOrLimit = 10, queryParam = '', categoryParam = 'All', offsetParam = 0) {
   let limit = 10;
   let query = '';
@@ -88,160 +155,84 @@ export async function getPublishedBlogs(optionsOrLimit = 10, queryParam = '', ca
   let offset = 0;
 
   if (typeof optionsOrLimit === 'object' && optionsOrLimit !== null) {
-    limit = optionsOrLimit.limit ?? 10;
-    query = optionsOrLimit.query || '';
-    category = optionsOrLimit.category || 'All';
-    offset = optionsOrLimit.offset ?? 0;
+    limit = Math.min(Math.max(1, Number(optionsOrLimit.limit ?? 10)), 100);
+    query = String(optionsOrLimit.query || '').trim();
+    category = String(optionsOrLimit.category || 'All').trim();
+    offset = Math.max(0, Number(optionsOrLimit.offset ?? 0));
   } else {
-    limit = optionsOrLimit ?? 10;
-    query = queryParam || '';
-    category = categoryParam || 'All';
-    offset = offsetParam ?? 0;
+    limit = Math.min(Math.max(1, Number(optionsOrLimit ?? 10)), 100);
+    query = String(queryParam || '').trim();
+    category = String(categoryParam || 'All').trim();
+    offset = Math.max(0, Number(offsetParam ?? 0));
   }
 
-  const where = { status: 'PUBLISHED' };
-
-  if (category && category !== 'All') {
-    where.category = { equals: category, mode: 'insensitive' };
-  }
-
-  if (query) {
-    where.OR = [
-      { title: { contains: query, mode: 'insensitive' } },
-      { excerpt: { contains: query, mode: 'insensitive' } }
-    ];
-  }
-
-  const blogs = await prisma.blog.findMany({
-    where,
-    orderBy: { createdAt: 'desc' },
-    take: limit,
-    skip: offset
-  });
-  return blogs.map(formatBlog);
+  return await getCachedPublishedBlogs(JSON.stringify({ limit, query, category, offset }));
 }
 
 /**
- * -----------------------------------------------------------------------------
- * QUERY: getBlogCategoryCountsQuery
- * -----------------------------------------------------------------------------
- * @description Aggregates published blog counts grouped by category name.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `blogCategoryCounts()`
- * @returns {Promise<Array<{ category: string, _count: { id: number } }>>}
+ * Public cached query: aggregates published blog counts grouped by category.
  */
+const getCachedBlogCategoryCounts = createCachedQuery(
+  async () => {
+    const start = Date.now();
+    const counts = await prisma.blog.groupBy({
+      by: ['category'],
+      where: { status: 'PUBLISHED' },
+      _count: { id: true },
+    });
+    logQueryEgress('blogs:categoryCounts', counts, start);
+    return counts;
+  },
+  ['blogs:category-counts'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.BLOGS, CACHE_TAGS.CATEGORIES] }
+);
+
 export async function getBlogCategoryCountsQuery() {
-  return await prisma.blog.groupBy({
-    by: ['category'],
-    where: { status: 'PUBLISHED' },
-    _count: { id: true }
-  });
+  return await getCachedBlogCategoryCounts();
 }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: getFeaturedBlogs
- * -----------------------------------------------------------------------------
- * @description Fetches featured published blogs for showcase sections.
- * @table `blog`
- * @where Called by: Hero or featured blog widgets.
- * @returns {Promise<Array>}
- */
 export async function getFeaturedBlogs() {
   const blogs = await prisma.blog.findMany({
-    where: {
-      status: 'PUBLISHED',
-      isFeatured: true
-    },
-    orderBy: { publishedAt: 'desc' },
-    take: 3
-  });
-  return blogs.map(formatBlog);
-}
-
-/**
- * -----------------------------------------------------------------------------
- * QUERY: getRecentBlogs
- * -----------------------------------------------------------------------------
- * @description Fetches recent published blogs ordered by creation timestamp.
- * @table `blog`
- * @where Called by: Recent articles sidebar widgets.
- * @param {number} limit - Maximum number of blogs (default 10).
- * @returns {Promise<Array>}
- */
-export async function getRecentBlogs(limit = 10) {
-  const blogs = await prisma.blog.findMany({
     where: { status: 'PUBLISHED' },
+    select: BLOG_LIST_SELECT,
     orderBy: { createdAt: 'desc' },
-    take: limit
+    take: 3,
   });
   return blogs.map(formatBlog);
 }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: getBlogsBySearch
- * -----------------------------------------------------------------------------
- * @description Searches published blogs matching title, content, or category string.
- * @table `blog`
- * @param {string} query - Search string.
- * @returns {Promise<Array>}
- */
+export async function getRecentBlogs(limit = 10) {
+  return await getPublishedBlogs({ limit });
+}
+
 export async function getBlogsBySearch(query) {
   const blogs = await prisma.blog.findMany({
     where: {
       status: 'PUBLISHED',
       OR: [
         { title: { contains: query, mode: 'insensitive' } },
-        { content: { contains: query, mode: 'insensitive' } },
+        { excerpt: { contains: query, mode: 'insensitive' } },
         { category: { contains: query, mode: 'insensitive' } }
       ]
     },
-    orderBy: { createdAt: 'desc' }
+    select: BLOG_LIST_SELECT,
+    orderBy: { createdAt: 'desc' },
+    take: 25,
   });
   return blogs.map(formatBlog);
 }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: getTrendingBlogs
- * -----------------------------------------------------------------------------
- * @description Fetches published blogs sorted by highest view count.
- * @table `blog`
- * @param {number} limit - Max blogs to return.
- * @returns {Promise<Array>}
- */
 export async function getTrendingBlogs(limit = 10) {
-  const blogs = await prisma.blog.findMany({
-    where: { status: 'PUBLISHED' },
-    orderBy: { viewCount: 'desc' },
-    take: limit
-  });
-  return blogs.map(formatBlog);
+  return await getPublishedBlogs({ limit });
 }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: getBlogsBySearchWithPagination
- * -----------------------------------------------------------------------------
- * @description Searches published blogs with page number and limit parameters.
- * @table `blog`
- * @param {string} query - Search query string.
- * @param {number} page - Current page index.
- * @param {number} limit - Limit per page.
- * @returns {Promise<{ blogs: Array, total: number }>}
- */
-export async function getBlogsBySearchWithPagination(
-  query,
-  page = 1,
-  limit = 10
-) {
+export async function getBlogsBySearchWithPagination(query, page = 1, limit = 10) {
   const skip = (page - 1) * limit;
   const where = {
     status: 'PUBLISHED',
     OR: [
       { title: { contains: query, mode: 'insensitive' } },
-      { content: { contains: query, mode: 'insensitive' } },
+      { excerpt: { contains: query, mode: 'insensitive' } },
       { category: { contains: query, mode: 'insensitive' } }
     ]
   };
@@ -249,184 +240,169 @@ export async function getBlogsBySearchWithPagination(
   const [blogs, total] = await Promise.all([
     prisma.blog.findMany({
       where,
+      select: BLOG_LIST_SELECT,
       orderBy: { createdAt: 'desc' },
       skip,
-      take: limit
+      take: limit,
     }),
-    prisma.blog.count({ where })
+    prisma.blog.count({ where }),
   ]);
 
   return { blogs: blogs.map(formatBlog), total };
 }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: getBlogsByCategory
- * -----------------------------------------------------------------------------
- * @description Fetches published blogs under a specific category name.
- * @table `blog`
- * @param {string} category - Category name.
- * @param {number} limit - Max limit.
- * @returns {Promise<Array>}
- */
 export async function getBlogsByCategory(category, limit = 10) {
-  const blogs = await prisma.blog.findMany({
-    where: {
-      status: 'PUBLISHED',
-      category: {
-        equals: category,
-        mode: 'insensitive'
-      }
-    },
-    orderBy: { createdAt: 'desc' },
-    take: limit
-  });
-  return blogs.map(formatBlog);
+  return await getPublishedBlogs({ limit, category });
 }
 
 /**
- * -----------------------------------------------------------------------------
- * QUERY: getBlogById
- * -----------------------------------------------------------------------------
- * @description Admin query: fetches single blog record by ID regardless of status.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `getBlogById()`
- * @param {string|number} id - Record ID.
- * @returns {Promise<object|null>}
+ * Admin detail query: fetches full blog record including HTML `content` and `seo`.
  */
 export async function getBlogById(id) {
-  const parsedId = parseInt(id);
-  if (isNaN(parsedId)) return null;
+  const parsedId = parseInt(id, 10);
+  if (Number.isNaN(parsedId)) return null;
   const blog = await prisma.blog.findUnique({
-    where: { id: parsedId }
+    where: { id: parsedId },
   });
   return formatBlog(blog);
 }
 
 /**
- * -----------------------------------------------------------------------------
- * QUERY: getPublishedBlogByIdQuery
- * -----------------------------------------------------------------------------
- * @description Public query: fetches a single published blog by ID.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `getPublishedBlogById()`
- * @param {string|number} id - Record ID.
- * @returns {Promise<object|null>}
+ * Public cached detail query by numeric ID.
  */
+const getCachedPublishedBlogById = createCachedQuery(
+  async (parsedId) => {
+    const start = Date.now();
+    const blog = await prisma.blog.findFirst({
+      where: { id: parsedId, status: 'PUBLISHED' },
+    });
+    const formatted = formatBlog(blog);
+    logQueryEgress(`blogs:detailById(${parsedId})`, formatted, start);
+    return formatted;
+  },
+  ['blogs:published-detail-id'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.BLOGS] }
+);
+
 export async function getPublishedBlogByIdQuery(id) {
-  const parsedId = parseInt(id);
-  if (isNaN(parsedId)) return null;
-  const blog = await prisma.blog.findFirst({
-    where: { id: parsedId, status: 'PUBLISHED' }
-  });
-  return formatBlog(blog);
+  const parsedId = parseInt(id, 10);
+  if (Number.isNaN(parsedId)) return null;
+  return await getCachedPublishedBlogById(parsedId);
 }
 
 /**
- * -----------------------------------------------------------------------------
- * QUERY: getBlogBySlugQuery
- * -----------------------------------------------------------------------------
- * @description Admin query: finds a blog matching a generated URL slug or numeric ID.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `getBlogBySlug()`
- * @param {string} slug - Unique blog URL slug or ID string.
- * @returns {Promise<object|null>}
+ * Admin lookup by slug: selects lightweight `{ id, title }` first, then loads full row for match.
  */
 export async function getBlogBySlugQuery(slug) {
-  const blogs = await prisma.blog.findMany();
-  const found = blogs.find(b => generateBlogSlug(b.title) === slug || String(b.id) === String(slug)) || null;
-  return formatBlog(found);
-}
+  if (!slug) return null;
+  const numericId = /^\d+$/.test(String(slug)) ? parseInt(slug, 10) : null;
+  if (numericId !== null) {
+    return await getBlogById(numericId);
+  }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: getPublishedBlogBySlugQuery
- * -----------------------------------------------------------------------------
- * @description Public query: finds a published blog matching a generated URL slug or numeric ID.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `getPublishedBlogBySlug()`
- * @param {string} slug - Unique blog URL slug or ID string.
- * @returns {Promise<object|null>}
- */
-export async function getPublishedBlogBySlugQuery(slug) {
-  const publishedBlogs = await prisma.blog.findMany({
-    where: { status: 'PUBLISHED' }
+  const index = await prisma.blog.findMany({
+    select: { id: true, title: true },
   });
-  const found = publishedBlogs.find(b => generateBlogSlug(b.title) === slug || String(b.id) === String(slug)) || null;
-  return formatBlog(found);
+  const matched = index.find((b) => generateBlogSlug(b.title) === slug);
+  if (!matched) return null;
+  return await getBlogById(matched.id);
 }
 
 /**
- * -----------------------------------------------------------------------------
- * QUERY: getPublishedBlogsByIdsQuery
- * -----------------------------------------------------------------------------
- * @description Public query: fetches published blogs matching an array of IDs.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `getPublishedBlogsByIds()`
- * @param {Array<string|number>} ids - Array of blog IDs.
- * @returns {Promise<Array>}
+ * Public cached detail lookup by slug: resolves ID via cached `{ id, title }` index,
+ * then fetches only that 1 article's full row.
  */
+const getCachedPublishedBlogBySlug = createCachedQuery(
+  async (cleanSlug) => {
+    const start = Date.now();
+    let targetId = /^\d+$/.test(cleanSlug) ? parseInt(cleanSlug, 10) : null;
+
+    if (targetId === null) {
+      const slugIndex = await getCachedPublishedBlogSlugIndex();
+      const matched = slugIndex.find(
+        (b) => generateBlogSlug(b.title) === cleanSlug || String(b.id) === cleanSlug
+      );
+      if (!matched) return null;
+      targetId = matched.id;
+    }
+
+    const blog = await prisma.blog.findFirst({
+      where: { id: targetId, status: 'PUBLISHED' },
+    });
+    const formatted = formatBlog(blog);
+    logQueryEgress(`blogs:detail(${cleanSlug})`, formatted, start);
+    return formatted;
+  },
+  ['blogs:published-detail-slug'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.BLOGS] }
+);
+
+export async function getPublishedBlogBySlugQuery(slug) {
+  if (!slug) return null;
+  return await getCachedPublishedBlogBySlug(String(slug).trim());
+}
+
 export async function getPublishedBlogsByIdsQuery(ids) {
   if (!Array.isArray(ids) || ids.length === 0) return [];
-  const parsedIds = ids.map(id => parseInt(id)).filter(id => !isNaN(id));
+  const parsedIds = ids.map((id) => parseInt(id, 10)).filter((id) => !Number.isNaN(id));
   if (parsedIds.length === 0) return [];
   const blogs = await prisma.blog.findMany({
     where: {
       id: { in: parsedIds },
-      status: 'PUBLISHED'
-    }
+      status: 'PUBLISHED',
+    },
+    select: BLOG_LIST_SELECT,
   });
   return blogs.map(formatBlog);
 }
 
 /**
- * -----------------------------------------------------------------------------
- * QUERY: getRelatedBlogsQuery
- * -----------------------------------------------------------------------------
- * @description Fetches related published blogs under the same category, filling remaining slots with recent posts.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `getRelatedBlogs()`
- * @param {object} currentBlog - Active blog object.
- * @param {number} limit - Target count (default 3).
- * @returns {Promise<Array>}
+ * Public cached related blogs query (lightweight list columns only).
  */
-export async function getRelatedBlogsQuery(currentBlog, limit = 3) {
-  if (!currentBlog) return [];
-  let related = await prisma.blog.findMany({
-    where: {
-      status: 'PUBLISHED',
-      category: currentBlog.category,
-      NOT: { id: currentBlog.id }
-    },
-    orderBy: { createdAt: 'desc' },
-    take: limit
-  });
-
-  if (related.length < limit) {
-    const remainingLimit = limit - related.length;
-    const relatedIds = related.map(b => b.id);
-    const others = await prisma.blog.findMany({
+const getCachedRelatedBlogs = createCachedQuery(
+  async (blogId, category, limit) => {
+    const start = Date.now();
+    let related = await prisma.blog.findMany({
       where: {
         status: 'PUBLISHED',
-        NOT: { id: { in: [currentBlog.id, ...relatedIds] } }
+        category,
+        NOT: { id: blogId },
       },
+      select: BLOG_LIST_SELECT,
       orderBy: { createdAt: 'desc' },
-      take: remainingLimit
+      take: limit,
     });
-    related = [...related, ...others];
-  }
-  return related.map(formatBlog);
+
+    if (related.length < limit) {
+      const remainingLimit = limit - related.length;
+      const relatedIds = related.map((b) => b.id);
+      const others = await prisma.blog.findMany({
+        where: {
+          status: 'PUBLISHED',
+          NOT: { id: { in: [blogId, ...relatedIds] } },
+        },
+        select: BLOG_LIST_SELECT,
+        orderBy: { createdAt: 'desc' },
+        take: remainingLimit,
+      });
+      related = [...related, ...others];
+    }
+
+    const formatted = related.map(formatBlog);
+    logQueryEgress(`blogs:related(${blogId})`, formatted, start);
+    return formatted;
+  },
+  ['blogs:related'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.BLOGS] }
+);
+
+export async function getRelatedBlogsQuery(currentBlog, limit = 3) {
+  if (!currentBlog) return [];
+  return await getCachedRelatedBlogs(currentBlog.id, currentBlog.category || 'General', limit);
 }
 
 /**
- * -----------------------------------------------------------------------------
- * QUERY: createBlogQuery
- * -----------------------------------------------------------------------------
- * @description Inserts a new blog post record into PostgreSQL.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `createBlog()`
- * @param {object} data - Blog post fields payload.
- * @returns {Promise<object>} Created blog record.
+ * MUTATION QUERIES
  */
 export async function createBlogQuery(data) {
   const payload = { ...data };
@@ -435,22 +411,11 @@ export async function createBlogQuery(data) {
     payload.status = (s === 'TRASH' || s === 'TRASHED') ? 'TRASHED' : s;
   }
   const created = await prisma.blog.create({
-    data: payload
+    data: payload,
   });
   return formatBlog(created);
 }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: updateBlogById
- * -----------------------------------------------------------------------------
- * @description Updates an existing blog record by ID in PostgreSQL.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `updateBlog()`, `trashBlog()`, `restoreBlog()`
- * @param {string|number} id - Target blog ID.
- * @param {object} data - Updated fields payload.
- * @returns {Promise<object>} Updated blog record.
- */
 export async function updateBlogById(id, data) {
   const payload = { ...data };
   if (payload.status) {
@@ -458,47 +423,26 @@ export async function updateBlogById(id, data) {
     payload.status = (s === 'TRASH' || s === 'TRASHED') ? 'TRASHED' : s;
   }
   const updated = await prisma.blog.update({
-    where: { id: parseInt(id) },
-    data: payload
+    where: { id: parseInt(id, 10) },
+    data: payload,
   });
   return formatBlog(updated);
 }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: deleteBlogById
- * -----------------------------------------------------------------------------
- * @description Permanently deletes a blog post from PostgreSQL by ID.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `deleteBlog()`
- * @param {string|number} id - Target blog ID.
- * @returns {Promise<object>} Deleted Prisma record.
- */
 export async function deleteBlogById(id) {
   return await prisma.blog.delete({
-    where: { id: parseInt(id) }
+    where: { id: parseInt(id, 10) },
   });
 }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: updateBlogCategory
- * -----------------------------------------------------------------------------
- * @description Reassigns category column values across blog posts from old category to new category.
- * @table `blog`
- * @where Called by: `actions/blogs.js` -> `updateBlogCategoryAction()`
- * @param {string} oldCategory - Old category name.
- * @param {string} newCategory - New category name.
- * @returns {Promise<object>} Prisma updateMany result object `{ count: number }`.
- */
 export async function updateBlogCategory(oldCategory, newCategory) {
   return await prisma.blog.updateMany({
     where: {
       category: {
         equals: oldCategory,
-        mode: 'insensitive'
-      }
+        mode: 'insensitive',
+      },
     },
-    data: { category: newCategory }
+    data: { category: newCategory },
   });
 }

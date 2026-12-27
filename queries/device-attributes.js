@@ -1,4 +1,6 @@
 import prisma from '@/lib/prisma';
+import { CACHE_TAGS, createCachedQuery, PUBLIC_CACHE_REVALIDATE } from '@/lib/db/cache-tags';
+import { logQueryEgress } from '@/lib/db/query-logger';
 
 function getPrisma() {
   if (prisma && prisma.deviceAttribute) {
@@ -19,18 +21,39 @@ function getPrisma() {
  * @where Called by: `actions/device-attributes.js` -> `getDeviceAttributes()`
  * @returns {Promise<Array>} Array of attribute objects ({ id, name, slug, terms, group, groupIds, order }).
  */
-export async function getDeviceAttributesQuery() {
-  const client = getPrisma();
-  if (!client || !client.deviceAttribute) return [];
-  const attributes = await client.deviceAttribute.findMany({
-    include: { deviceGroup: true },
-    orderBy: { order: 'asc' }
-  });
+const getCachedDeviceAttributes = createCachedQuery(
+  async () => {
+    const start = Date.now();
+    const client = getPrisma();
+    if (!client || !client.deviceAttribute) return [];
+    const attributes = await client.deviceAttribute.findMany({
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        terms: true,
+        group: true,
+        groupId: true,
+        placeholder: true,
+        order: true,
+        deviceGroup: { select: { name: true } },
+      },
+      orderBy: { order: 'asc' }
+    });
 
-  return attributes.map(attr => ({
-    ...attr,
-    groupIds: attr.group ? [attr.group] : (attr.deviceGroup ? [attr.deviceGroup.name] : [])
-  }));
+    const mapped = attributes.map(attr => ({
+      ...attr,
+      groupIds: attr.group ? [attr.group] : (attr.deviceGroup ? [attr.deviceGroup.name] : [])
+    }));
+    logQueryEgress('attributes:all', mapped, start);
+    return mapped;
+  },
+  ['attributes:all'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.ATTRIBUTES] }
+);
+
+export async function getDeviceAttributesQuery() {
+  return await getCachedDeviceAttributes();
 }
 
 /**

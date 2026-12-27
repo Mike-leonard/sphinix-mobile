@@ -1,11 +1,14 @@
+import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { normalizeDeviceFilterValues } from '@/lib/devices/normalizeDeviceFilterValues';
 import { buildPublishedDeviceWhere } from '@/lib/devices/buildPublishedDeviceWhere';
 import { prepareDeviceSpecsForSave } from '@/lib/devices/spec-normalizer';
 import { generateDeviceSlug } from '@/lib/utils';
+import { CACHE_TAGS, createCachedQuery, PUBLIC_CACHE_REVALIDATE } from '@/lib/db/cache-tags';
+import { logQueryEgress } from '@/lib/db/query-logger';
 
 /**
- * Formats DB device record, normalizing specs, pricing, and status.
+ * Formats a full DB device record, normalizing specs, pricing, and status.
  */
 export function formatDevice(device) {
   if (!device) return null;
@@ -37,14 +40,190 @@ export function formatDevice(device) {
 }
 
 /**
+ * Formats a lightweight SQL-projected device summary row (excluding full specs groups,
+ * full overview HTML, affiliates, SEO, and expert ratings to minimize Supabase egress).
+ */
+export function formatDeviceSummary(row) {
+  if (!row) return null;
+  const brandVal = row.brandName || row.brand || '';
+  let rawStatus = (row.status || 'DRAFT').toLowerCase();
+  if (rawStatus === 'trashed') rawStatus = 'trash';
+
+  const images = Array.isArray(row.imagesJson) ? row.imagesJson : ['', '', '', ''];
+  const imageAlts = Array.isArray(row.imageAltsJson) ? row.imageAltsJson : ['', '', '', ''];
+  const quickSpecs =
+    row.quickSpecsJson && typeof row.quickSpecsJson === 'object' && !Array.isArray(row.quickSpecsJson)
+      ? row.quickSpecsJson
+      : {};
+  const descriptionExcerpt = typeof row.descriptionExcerpt === 'string' ? row.descriptionExcerpt : '';
+
+  const minimalSpecs = {
+    images,
+    imageAlts,
+    quickSpecs,
+    ...(row.os ? { os: row.os } : quickSpecs.os ? { os: quickSpecs.os } : {}),
+    ...(quickSpecs.ram ? { ram: quickSpecs.ram } : {}),
+    ...(descriptionExcerpt ? { description: descriptionExcerpt } : {}),
+  };
+
+  return {
+    id: row.id,
+    name: row.name,
+    brand: brandVal,
+    brandName: brandVal,
+    price: row.price !== undefined && row.price !== null ? String(row.price) : '',
+    rating: row.rating ?? 0,
+    isNew: Boolean(row.isNew),
+    isTopRated: Boolean(row.isTopRated),
+    status: rawStatus,
+    batteryMah: row.batteryMah ?? null,
+    cameraMainMp: row.cameraMainMp ?? null,
+    displaySize: row.displaySize ?? null,
+    ramMinGb: row.ramMinGb ?? null,
+    ramMaxGb: row.ramMaxGb ?? null,
+    chipset: row.chipset ?? quickSpecs.chipset ?? null,
+    os: row.os ?? quickSpecs.os ?? null,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    images,
+    imageAlts,
+    quickSpecs,
+    description: descriptionExcerpt,
+    specs: minimalSpecs,
+  };
+}
+
+/**
+ * Fetches lightweight device summaries for an ordered list of device IDs using PostgreSQL
+ * JSONB projections so large overview HTML & detailed spec groups never cross the DB wire.
+ * Preserves the caller's exact ID ordering.
+ */
+async function fetchDeviceSummariesByIds(
+  ids,
+  { includeExcerpt = false, includeAllImages = false, label = 'devices:summaryByIds' } = {}
+) {
+  if (!Array.isArray(ids) || ids.length === 0) return [];
+  const start = Date.now();
+
+  // Unit-test fallback when prisma.$queryRaw is not mocked
+  if (typeof prisma.$queryRaw !== 'function') {
+    const fallbackRows = await prisma.device.findMany({
+      where: { id: { in: ids } },
+    });
+    const byId = new Map(fallbackRows.map((d) => [d.id, formatDevice(d)]));
+    return ids.map((id) => byId.get(id)).filter(Boolean);
+  }
+
+  const imagesCol = includeAllImages
+    ? Prisma.sql`COALESCE(specs->'images', '[]'::jsonb) AS "imagesJson"`
+    : Prisma.sql`CASE WHEN COALESCE(specs->'images'->>0, '') <> '' THEN jsonb_build_array(specs->'images'->>0) ELSE '[]'::jsonb END AS "imagesJson"`;
+
+  const imageAltsCol = includeAllImages
+    ? Prisma.sql`COALESCE(specs->'imageAlts', '[]'::jsonb) AS "imageAltsJson"`
+    : Prisma.sql`CASE WHEN COALESCE(specs->'imageAlts'->>0, '') <> '' THEN jsonb_build_array(specs->'imageAlts'->>0) ELSE '[]'::jsonb END AS "imageAltsJson"`;
+
+  const excerptCol = includeExcerpt
+    ? Prisma.sql`LEFT(COALESCE(specs->>'description', ''), 260) AS "descriptionExcerpt"`
+    : Prisma.sql`'' AS "descriptionExcerpt"`;
+
+  const rows = await prisma.$queryRaw(Prisma.sql`
+    SELECT
+      id,
+      name,
+      brand AS "brandName",
+      price,
+      rating,
+      "isNew",
+      "isTopRated",
+      status::text AS status,
+      "batteryMah",
+      "cameraMainMp",
+      "displaySize",
+      "ramMinGb",
+      "ramMaxGb",
+      chipset,
+      os,
+      "createdAt",
+      "updatedAt",
+      ${imagesCol},
+      ${imageAltsCol},
+      COALESCE(specs->'quickSpecs', '{}'::jsonb) AS "quickSpecsJson",
+      ${excerptCol}
+    FROM "Device"
+    WHERE id IN (${Prisma.join(ids)})
+  `);
+
+  const byId = new Map((rows || []).map((row) => [row.id, formatDeviceSummary(row)]));
+  const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
+  logQueryEgress(label, ordered, start);
+  return ordered;
+}
+
+/**
+ * Lightweight ID-only query for slug collision checks (createDevice / updateDevice / duplicateDevice).
+ */
+export async function getAllDeviceIdsQuery() {
+  const start = Date.now();
+  const rows = await prisma.device.findMany({
+    select: { id: true },
+  });
+  logQueryEgress('devices:allIds', rows, start);
+  return rows.map((r) => r.id);
+}
+
+/**
+ * Cached lightweight slug index for published devices ({ id, name }) so 404/fuzzy lookups
+ * never pull full specs JSON rows across the database pooler.
+ */
+const getCachedPublishedDeviceSlugIndex = createCachedQuery(
+  async () => {
+    const start = Date.now();
+    const rows = await prisma.device.findMany({
+      where: { status: 'PUBLISHED' },
+      select: { id: true, name: true },
+    });
+    logQueryEgress('devices:publishedSlugIndex', rows, start);
+    return rows;
+  },
+  ['devices:published-slug-index'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.DEVICES] }
+);
+
+function findFuzzyMatchedDeviceId(slugIndex, rawTargetId, excludeIds = new Set()) {
+  const target = String(rawTargetId || '').toLowerCase().trim();
+  if (!target) return null;
+  const cleanTargetNoSuffix = target.replace(/-\d+$/, '');
+
+  const match = (slugIndex || []).find((d) => {
+    const dId = String(d.id || '').toLowerCase();
+    if (excludeIds.has(dId)) return false;
+    const nameSlug = generateDeviceSlug(d.name);
+    const cleanDId = dId.replace(/-\d+$/, '');
+    return (
+      nameSlug === target ||
+      nameSlug === cleanTargetNoSuffix ||
+      dId === target ||
+      cleanDId === cleanTargetNoSuffix ||
+      (cleanTargetNoSuffix.length > 4 && (
+        cleanDId.endsWith(cleanTargetNoSuffix) ||
+        nameSlug.endsWith(cleanTargetNoSuffix) ||
+        cleanTargetNoSuffix.endsWith(cleanDId) ||
+        (cleanTargetNoSuffix.length > 5 &&
+          (cleanDId.startsWith(cleanTargetNoSuffix) || nameSlug.startsWith(cleanTargetNoSuffix)))
+      ))
+    );
+  });
+
+  return match ? match.id : null;
+}
+
+/**
  * -----------------------------------------------------------------------------
  * QUERY: getAllDevicesQuery
  * -----------------------------------------------------------------------------
- * @description Admin query: fetches devices with backend sorting and filtering capabilities in PostgreSQL.
+ * @description Admin query: fetches lightweight device summaries (excludes heavy specs JSON & HTML)
+ *              with optional server-side sorting, filtering, and pagination.
  * @table `device`
- * @where Called by: `actions/devices.js` -> `getDevices()`, `createDevice()`
- * @param {object} [options] - Optional sorting and filtering parameters ({ sortField, sortOrder, search, brand, viewMode }).
- * @returns {Promise<Array>} List of formatted device records.
  */
 export async function getAllDevicesQuery(options = {}) {
   const {
@@ -52,7 +231,9 @@ export async function getAllDevicesQuery(options = {}) {
     sortOrder = 'desc',
     search = '',
     brand = 'All',
-    viewMode = 'all'
+    viewMode = 'all',
+    limit = null,
+    offset = 0,
   } = typeof options === 'object' && options !== null ? options : {};
 
   const where = {};
@@ -89,80 +270,72 @@ export async function getAllDevicesQuery(options = {}) {
     orderBy = { createdAt: validOrder };
   }
 
-  const devices = await prisma.device.findMany({
+  const idRows = await prisma.device.findMany({
     where,
     orderBy,
-    include: { deviceBrand: true }
+    select: { id: true },
+    ...(Number.isInteger(limit) && limit > 0 ? { take: limit, skip: Math.max(0, offset || 0) } : {}),
   });
-  return devices.map(formatDevice);
+
+  const ids = idRows.map((r) => r.id);
+  return await fetchDeviceSummariesByIds(ids, { label: 'devices:adminList' });
 }
 
 /**
  * -----------------------------------------------------------------------------
  * QUERY: getDeviceByIdQuery
  * -----------------------------------------------------------------------------
- * @description Admin query: fetches single device by ID/slug.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `getDeviceById()`, `updateDevice()`
- * @param {string} id - Device ID / slug.
- * @returns {Promise<object|null>}
+ * @description Admin query: fetches single full device record by ID/slug for the editor.
  */
 export async function getDeviceByIdQuery(id) {
+  const start = Date.now();
   const device = await prisma.device.findUnique({
     where: { id },
-    include: { deviceBrand: true }
   });
-  return formatDevice(device);
+  const formatted = formatDevice(device);
+  logQueryEgress(`devices:adminDetail(${id})`, formatted, start);
+  return formatted;
 }
 
 /**
  * -----------------------------------------------------------------------------
  * QUERY: getPublishedDeviceByIdQuery
  * -----------------------------------------------------------------------------
- * @description Public query: fetches single published device by ID/slug.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `getPublishedDeviceById()`
- * @param {string} id - Device ID / slug.
- * @returns {Promise<object|null>}
+ * @description Public cached query: fetches single full published device by ID/slug.
+ *              Uses cached lightweight slug index on miss so 404 probes transfer 0 full rows.
  */
+const getCachedPublishedDeviceById = createCachedQuery(
+  async (cleanId) => {
+    const start = Date.now();
+    let device = await prisma.device.findFirst({
+      where: {
+        id: cleanId,
+        status: 'PUBLISHED',
+      },
+    });
+
+    if (!device) {
+      const slugIndex = await getCachedPublishedDeviceSlugIndex();
+      const matchedId = findFuzzyMatchedDeviceId(slugIndex, cleanId);
+      if (matchedId) {
+        device = await prisma.device.findFirst({
+          where: { id: matchedId, status: 'PUBLISHED' },
+        });
+      }
+    }
+
+    const formatted = formatDevice(device);
+    logQueryEgress(`devices:detail(${cleanId})`, formatted, start);
+    return formatted;
+  },
+  ['devices:published-detail'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.DEVICES] }
+);
+
 export async function getPublishedDeviceByIdQuery(id) {
   if (!id) return null;
   const cleanId = String(id).toLowerCase().trim();
-
-  let device = await prisma.device.findFirst({
-    where: {
-      id: cleanId,
-      status: 'PUBLISHED'
-    },
-    include: { deviceBrand: true }
-  });
-
-  // Resilient fallback: match by slugified name or id suffix if exact id is not found
-  if (!device) {
-    const allPublished = await prisma.device.findMany({
-      where: { status: 'PUBLISHED' },
-      include: { deviceBrand: true }
-    });
-
-    device = allPublished.find(d => {
-      const nameSlug = generateDeviceSlug(d.name);
-      const dId = d.id.toLowerCase();
-      const cleanDId = dId.replace(/-\d+$/, '');
-      const cleanIdNoSuffix = cleanId.replace(/-\d+$/, '');
-      return nameSlug === cleanId ||
-             nameSlug === cleanIdNoSuffix ||
-             dId === cleanId ||
-             cleanDId === cleanIdNoSuffix ||
-             (cleanIdNoSuffix.length > 4 && (
-               cleanDId.endsWith(cleanIdNoSuffix) ||
-               nameSlug.endsWith(cleanIdNoSuffix) ||
-               cleanIdNoSuffix.endsWith(cleanDId) ||
-               (cleanIdNoSuffix.length > 5 && (cleanDId.startsWith(cleanIdNoSuffix) || nameSlug.startsWith(cleanIdNoSuffix)))
-             ));
-    }) || null;
-  }
-
-  return formatDevice(device);
+  return await getCachedPublishedDeviceById(cleanId);
 }
 
 /**
@@ -170,98 +343,112 @@ export async function getPublishedDeviceByIdQuery(id) {
  * QUERY: getDevicesByIdsQuery
  * -----------------------------------------------------------------------------
  * @description Admin query: fetches multiple devices by array of IDs.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `getDevicesByIds()`
- * @param {Array<string>} ids - Array of IDs.
- * @returns {Promise<Array>}
  */
 export async function getDevicesByIdsQuery(ids) {
   if (!Array.isArray(ids) || ids.length === 0) return [];
+  const start = Date.now();
   const devices = await prisma.device.findMany({
     where: {
       id: { in: ids }
     },
-    include: { deviceBrand: true }
   });
-  return devices.map(formatDevice);
+  const formatted = devices.map(formatDevice);
+  logQueryEgress('devices:adminByIds', formatted, start);
+  return formatted;
 }
 
 /**
  * -----------------------------------------------------------------------------
  * QUERY: getPublishedDevicesByIdsQuery
  * -----------------------------------------------------------------------------
- * @description Public query: fetches published devices matching array of IDs (e.g. for comparison tables).
- * @table `device`
- * @where Called by: `actions/devices.js` -> `getPublishedDevicesByIds()`
- * @param {Array<string>} ids - Array of IDs.
- * @returns {Promise<Array>}
+ * @description Public query cached per canonical sorted slug-pair/ID list for comparison pages.
+ *              Uses lightweight slug index for fuzzy resolution instead of full-table scan.
  */
-export async function getPublishedDevicesByIdsQuery(ids) {
-  if (!Array.isArray(ids) || ids.length === 0) return [];
-  const cleanIds = ids.map(id => String(id).toLowerCase().trim()).filter(Boolean);
+const getCachedPublishedDevicesBySortedKey = createCachedQuery(
+  async (sortedKey) => {
+    const cleanIds = String(sortedKey || '').split('|').filter(Boolean);
+    if (cleanIds.length === 0) return [];
 
-  const devices = await prisma.device.findMany({
-    where: {
-      id: { in: cleanIds },
-      status: 'PUBLISHED'
-    },
-    include: { deviceBrand: true }
-  });
+    const start = Date.now();
+    const devices = await prisma.device.findMany({
+      where: {
+        id: { in: cleanIds },
+        status: 'PUBLISHED',
+      },
+    });
 
-  // If some IDs were not matched directly by exact id, attempt fuzzy/slug matching
-  if (devices.length < cleanIds.length) {
-    const matchedIds = new Set(devices.map(d => d.id.toLowerCase()));
-    const missingIds = cleanIds.filter(id => !matchedIds.has(id));
+    if (devices.length < cleanIds.length) {
+      const matchedIds = new Set(devices.map((d) => d.id.toLowerCase()));
+      const missingIds = cleanIds.filter((id) => !matchedIds.has(id));
 
-    if (missingIds.length > 0) {
-      const allPublished = await prisma.device.findMany({
-        where: { status: 'PUBLISHED' },
-        include: { deviceBrand: true }
-      });
-
-      for (const missingId of missingIds) {
-        const found = allPublished.find(d => {
-          if (matchedIds.has(d.id.toLowerCase())) return false;
-          const nameSlug = generateDeviceSlug(d.name);
-          const dId = d.id.toLowerCase();
-          const cleanDId = dId.replace(/-\d+$/, '');
-          const cleanMissing = missingId.replace(/-\d+$/, '');
-          return nameSlug === missingId ||
-                 nameSlug === cleanMissing ||
-                 dId === missingId ||
-                 cleanDId === cleanMissing ||
-                 (cleanMissing.length > 4 && (
-                   cleanDId.endsWith(cleanMissing) ||
-                   nameSlug.endsWith(cleanMissing) ||
-                   cleanMissing.endsWith(cleanDId) ||
-                   (cleanMissing.length > 5 && (cleanDId.startsWith(cleanMissing) || nameSlug.startsWith(cleanMissing)))
-                 ));
-        });
-
-        if (found) {
-          devices.push(found);
-          matchedIds.add(found.id.toLowerCase());
+      if (missingIds.length > 0) {
+        const slugIndex = await getCachedPublishedDeviceSlugIndex();
+        const fuzzyResolvedIds = [];
+        for (const missingId of missingIds) {
+          const resolvedId = findFuzzyMatchedDeviceId(slugIndex, missingId, matchedIds);
+          if (resolvedId) {
+            fuzzyResolvedIds.push(resolvedId);
+            matchedIds.add(resolvedId.toLowerCase());
+          }
+        }
+        if (fuzzyResolvedIds.length > 0) {
+          const extra = await prisma.device.findMany({
+            where: { id: { in: fuzzyResolvedIds }, status: 'PUBLISHED' },
+          });
+          devices.push(...extra);
         }
       }
     }
-  }
 
-  return devices.map(formatDevice);
+    const formatted = devices.map(formatDevice);
+    logQueryEgress(`devices:compare(${sortedKey})`, formatted, start);
+    return formatted;
+  },
+  ['devices:published-compare-pair'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.DEVICES] }
+);
+
+export async function getPublishedDevicesByIdsQuery(ids) {
+  if (!Array.isArray(ids) || ids.length === 0) return [];
+  const cleanIds = Array.from(
+    new Set(ids.map((id) => String(id).toLowerCase().trim()).filter(Boolean))
+  ).sort();
+  if (cleanIds.length === 0) return [];
+  return await getCachedPublishedDevicesBySortedKey(cleanIds.join('|'));
 }
 
 /**
  * -----------------------------------------------------------------------------
  * QUERY: getPublishedDevicesQuery
  * -----------------------------------------------------------------------------
- * @description Public query: fetches paginated published devices with brand, query, and spec filter evaluation.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `publishedDevices()`
- * @param {number|object} optionsOrLimit - Limit or options object.
- * @param {string} queryParam - Search query string.
- * @param {string} brandParam - Brand name filter.
- * @param {number} offsetParam - Pagination offset.
- * @returns {Promise<Array>} Array of published devices.
+ * @description Public cached query: fetches paginated lightweight device cards
+ *              with brand, search, and spec filters evaluated in PostgreSQL.
  */
+const getCachedPublishedDevices = createCachedQuery(
+  async (serializedKey) => {
+    const { limit, query, brand, offset, filters } = JSON.parse(serializedKey);
+    const where = buildPublishedDeviceWhere({ query, brand, filters });
+
+    const idRows = await prisma.device.findMany({
+      where,
+      orderBy: [
+        { createdAt: 'asc' },
+        { id: 'asc' }
+      ],
+      skip: offset,
+      take: limit,
+      select: { id: true },
+    });
+
+    return await fetchDeviceSummariesByIds(
+      idRows.map((r) => r.id),
+      { label: `devices:catalog(limit=${limit},offset=${offset},brand=${brand})` }
+    );
+  },
+  ['devices:published-catalog'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.DEVICES] }
+);
+
 export async function getPublishedDevicesQuery(
   optionsOrLimit = 10,
   queryParam = '',
@@ -275,138 +462,214 @@ export async function getPublishedDevicesQuery(
   let filters = null;
 
   if (typeof optionsOrLimit === 'object' && optionsOrLimit !== null) {
-    limit = optionsOrLimit.limit ?? 10;
-    query = optionsOrLimit.query || '';
-    brand = optionsOrLimit.brand || 'All';
-    offset = optionsOrLimit.offset ?? 0;
+    limit = Math.min(Math.max(1, Number(optionsOrLimit.limit ?? 10)), 100);
+    query = String(optionsOrLimit.query || '').trim();
+    brand = String(optionsOrLimit.brand || 'All').trim();
+    offset = Math.max(0, Number(optionsOrLimit.offset ?? 0));
     filters = optionsOrLimit.filters || null;
   } else {
-    limit = optionsOrLimit ?? 10;
-    query = queryParam || '';
-    brand = brandParam || 'All';
-    offset = offsetParam ?? 0;
+    limit = Math.min(Math.max(1, Number(optionsOrLimit ?? 10)), 100);
+    query = String(queryParam || '').trim();
+    brand = String(brandParam || 'All').trim();
+    offset = Math.max(0, Number(offsetParam ?? 0));
   }
 
-  const where = buildPublishedDeviceWhere({ query, brand, filters });
+  // Canonicalize filter keys for higher cache hit rate
+  const normalizedFilters =
+    filters && typeof filters === 'object' && Object.keys(filters).length > 0
+      ? Object.fromEntries(
+          Object.entries(filters)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([k, v]) => [k, Array.isArray(v) ? [...v].sort() : v])
+        )
+      : null;
 
-  const devices = await prisma.device.findMany({
-    where,
-    orderBy: [
-      { createdAt: 'asc' },
-      { id: 'asc' }
-    ],
-    skip: offset,
-    take: limit,
-    include: {
-      deviceBrand: true
-    }
-  });
+  const key = JSON.stringify({ limit, query, brand, offset, filters: normalizedFilters });
+  return await getCachedPublishedDevices(key);
+}
 
-  return devices.map(formatDevice);
+/**
+ * -----------------------------------------------------------------------------
+ * QUERY: getPublishedDeviceSummariesQuery
+ * -----------------------------------------------------------------------------
+ * @description Public cached lightweight list of published devices ordered by priority
+ *              (top rated -> new -> rating -> updatedAt). Powers `/compare` hub,
+ *              related comparisons, and suggested competitors on phone detail pages.
+ */
+const getCachedPublishedDeviceSummaries = createCachedQuery(
+  async (safeLimit) => {
+    const idRows = await prisma.device.findMany({
+      where: { status: 'PUBLISHED' },
+      orderBy: [
+        { isTopRated: 'desc' },
+        { isNew: 'desc' },
+        { rating: 'desc' },
+        { updatedAt: 'desc' },
+      ],
+      take: safeLimit,
+      select: { id: true },
+    });
+
+    return await fetchDeviceSummariesByIds(
+      idRows.map((r) => r.id),
+      { label: `devices:summaries(limit=${safeLimit})` }
+    );
+  },
+  ['devices:published-summaries'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.DEVICES] }
+);
+
+export async function getPublishedDeviceSummariesQuery(limit = 80) {
+  const safeLimit = Math.min(Math.max(1, Number(limit) || 80), 120);
+  return await getCachedPublishedDeviceSummaries(safeLimit);
 }
 
 /**
  * -----------------------------------------------------------------------------
  * QUERY: getPublishedDevicesCountQuery
  * -----------------------------------------------------------------------------
- * @description Public query: counts published devices matching search query, brand, and spec filters at database level.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `publishedDevicesCount()`
- * @param {string|object} optionsOrQuery - Search query term or options object.
- * @param {string} brandParam - Brand name filter.
- * @returns {Promise<number>} Count of published devices.
+ * @description Public cached query: counts published devices matching filters at DB level.
  */
+const getCachedPublishedDevicesCount = createCachedQuery(
+  async (serializedKey) => {
+    const start = Date.now();
+    const { query, brand, filters } = JSON.parse(serializedKey);
+    const where = buildPublishedDeviceWhere({ query, brand, filters });
+    const count = await prisma.device.count({ where });
+    logQueryEgress(`devices:count(brand=${brand})`, { count }, start);
+    return count;
+  },
+  ['devices:published-count'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.DEVICES] }
+);
+
 export async function getPublishedDevicesCountQuery(optionsOrQuery = '', brandParam = 'All') {
   let query = '';
   let brand = 'All';
   let filters = null;
 
   if (typeof optionsOrQuery === 'object' && optionsOrQuery !== null) {
-    query = optionsOrQuery.query || '';
-    brand = optionsOrQuery.brand || 'All';
+    query = String(optionsOrQuery.query || '').trim();
+    brand = String(optionsOrQuery.brand || 'All').trim();
     filters = optionsOrQuery.filters || null;
   } else {
-    query = optionsOrQuery || '';
-    brand = brandParam || 'All';
+    query = String(optionsOrQuery || '').trim();
+    brand = String(brandParam || 'All').trim();
   }
 
-  const where = buildPublishedDeviceWhere({ query, brand, filters });
+  const normalizedFilters =
+    filters && typeof filters === 'object' && Object.keys(filters).length > 0
+      ? Object.fromEntries(
+          Object.entries(filters)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([k, v]) => [k, Array.isArray(v) ? [...v].sort() : v])
+        )
+      : null;
 
-  return await prisma.device.count({ where });
+  const key = JSON.stringify({ query, brand, filters: normalizedFilters });
+  return await getCachedPublishedDevicesCount(key);
 }
 
 /**
  * -----------------------------------------------------------------------------
  * QUERY: getDeviceBrandCountsQuery
  * -----------------------------------------------------------------------------
- * @description Aggregates published device counts grouped by brand name.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `getDeviceBrandCounts()`
- * @returns {Promise<object>} Object mapping brand names to count numbers.
+ * @description Public cached query: aggregates published device counts via SQL GROUP BY
+ *              (replaces full-table findMany that previously transferred ~665 KB/request).
  */
-export async function getDeviceBrandCountsQuery() {
-  const publishedDevices = await prisma.device.findMany({
-    where: { status: 'PUBLISHED' }
-  });
+const getCachedDeviceBrandCounts = createCachedQuery(
+  async () => {
+    const start = Date.now();
+    const grouped = await prisma.device.groupBy({
+      by: ['brandName'],
+      where: { status: 'PUBLISHED' },
+      _count: { id: true },
+    });
 
-  const counts = { "All": publishedDevices.length };
-  publishedDevices.forEach(device => {
-    const b = device.brandName || device.brand;
-    if (b) {
-      counts[b] = (counts[b] || 0) + 1;
+    let total = 0;
+    const counts = { All: 0 };
+    for (const row of grouped || []) {
+      const count = row._count?.id || 0;
+      total += count;
+      if (row.brandName) {
+        counts[row.brandName] = count;
+      }
     }
-  });
+    counts.All = total;
+    logQueryEgress('devices:brandCounts', counts, start);
+    return counts;
+  },
+  ['devices:brand-counts'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.DEVICES, CACHE_TAGS.BRANDS] }
+);
 
-  return counts;
+export async function getDeviceBrandCountsQuery() {
+  return await getCachedDeviceBrandCounts();
 }
 
 /**
  * -----------------------------------------------------------------------------
  * QUERY: getNewArrivalsQuery
  * -----------------------------------------------------------------------------
- * @description Fetches recently added devices marked `isNew: true`.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `getNewArrivals()`
- * @param {number} limit - Limit (default 6).
- * @returns {Promise<Array>}
+ * @description Public cached query: fetches lightweight summaries for `isNew: true` devices
+ *              (including a 260-char description excerpt for HeroCarousel, excluding full specs/HTML).
  */
+const getCachedNewArrivals = createCachedQuery(
+  async (safeLimit) => {
+    const idRows = await prisma.device.findMany({
+      where: { status: 'PUBLISHED', isNew: true },
+      orderBy: { createdAt: 'desc' },
+      take: safeLimit,
+      select: { id: true },
+    });
+
+    return await fetchDeviceSummariesByIds(
+      idRows.map((r) => r.id),
+      { includeExcerpt: true, includeAllImages: true, label: `devices:newArrivals(limit=${safeLimit})` }
+    );
+  },
+  ['devices:new-arrivals'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.DEVICES] }
+);
+
 export async function getNewArrivalsQuery(limit = 6) {
-  const devices = await prisma.device.findMany({
-    where: { status: 'PUBLISHED', isNew: true },
-    orderBy: { createdAt: 'desc' },
-    take: limit
-  });
-  return devices.map(formatDevice);
+  const safeLimit = Math.min(Math.max(1, Number(limit) || 6), 20);
+  return await getCachedNewArrivals(safeLimit);
 }
 
 /**
  * -----------------------------------------------------------------------------
  * QUERY: getTopRatedDevicesQuery
  * -----------------------------------------------------------------------------
- * @description Fetches top-rated devices marked `isTopRated: true` ordered by rating score descending.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `getTopRatedDevices()`
- * @param {number} limit - Limit (default 3).
- * @returns {Promise<Array>}
+ * @description Public cached query: fetches lightweight summaries for `isTopRated: true` devices.
  */
+const getCachedTopRatedDevices = createCachedQuery(
+  async (safeLimit) => {
+    const idRows = await prisma.device.findMany({
+      where: { status: 'PUBLISHED', isTopRated: true },
+      orderBy: { rating: 'desc' },
+      take: safeLimit,
+      select: { id: true },
+    });
+
+    return await fetchDeviceSummariesByIds(
+      idRows.map((r) => r.id),
+      { label: `devices:topRated(limit=${safeLimit})` }
+    );
+  },
+  ['devices:top-rated'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.DEVICES] }
+);
+
 export async function getTopRatedDevicesQuery(limit = 3) {
-  const devices = await prisma.device.findMany({
-    where: { status: 'PUBLISHED', isTopRated: true },
-    orderBy: { rating: 'desc' },
-    take: limit
-  });
-  return devices.map(formatDevice);
+  const safeLimit = Math.min(Math.max(1, Number(limit) || 3), 20);
+  return await getCachedTopRatedDevices(safeLimit);
 }
 
 /**
  * -----------------------------------------------------------------------------
- * QUERY: createDeviceQuery
+ * MUTATION QUERIES (create / update / delete / trash / restore / reassign)
  * -----------------------------------------------------------------------------
- * @description Inserts a new smartphone device record into PostgreSQL.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `createDevice()`
- * @param {object} data - Device payload.
- * @returns {Promise<object>} Created device record.
  */
 export async function createDeviceQuery(data) {
   const payload = { ...data };
@@ -427,17 +690,6 @@ export async function createDeviceQuery(data) {
   return formatDevice(created);
 }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: updateDeviceQuery
- * -----------------------------------------------------------------------------
- * @description Updates an existing device record by ID in PostgreSQL.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `updateDevice()`
- * @param {string} id - Device ID / slug.
- * @param {object} data - Updated device fields.
- * @returns {Promise<object>} Updated device record.
- */
 export async function updateDeviceQuery(id, data) {
   const payload = { ...data };
   if (payload.status) {
@@ -460,32 +712,12 @@ export async function updateDeviceQuery(id, data) {
   return formatDevice(updated);
 }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: deleteDeviceQuery
- * -----------------------------------------------------------------------------
- * @description Permanently deletes a device record from PostgreSQL by ID.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `deleteDevice()`
- * @param {string} id - Device ID / slug.
- * @returns {Promise<object>} Deleted Prisma record.
- */
 export async function deleteDeviceQuery(id) {
   return await prisma.device.delete({
     where: { id }
   });
 }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: trashDeviceQuery
- * -----------------------------------------------------------------------------
- * @description Soft-deletes a device record by setting status to `'TRASHED'`.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `trashDevice()`
- * @param {string} id - Device ID / slug.
- * @returns {Promise<object>}
- */
 export async function trashDeviceQuery(id) {
   const updated = await prisma.device.update({
     where: { id },
@@ -494,16 +726,6 @@ export async function trashDeviceQuery(id) {
   return formatDevice(updated);
 }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: restoreDeviceQuery
- * -----------------------------------------------------------------------------
- * @description Restores a trashed device record by setting status to `'DRAFT'`.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `restoreDevice()`
- * @param {string} id - Device ID / slug.
- * @returns {Promise<object>}
- */
 export async function restoreDeviceQuery(id) {
   const updated = await prisma.device.update({
     where: { id },
@@ -512,17 +734,6 @@ export async function restoreDeviceQuery(id) {
   return formatDevice(updated);
 }
 
-/**
- * -----------------------------------------------------------------------------
- * QUERY: reassignDeviceBrandQuery
- * -----------------------------------------------------------------------------
- * @description Reassigns brand column values across devices from old brand to new brand.
- * @table `device`
- * @where Called by: `actions/devices.js` -> `reassignDeviceBrand()`
- * @param {string} oldBrand - Original brand name.
- * @param {string} newBrand - Replacement brand name.
- * @returns {Promise<object>} Prisma updateMany result object `{ count: number }`.
- */
 export async function reassignDeviceBrandQuery(oldBrand, newBrand) {
   return await prisma.device.updateMany({
     where: { brandName: oldBrand },

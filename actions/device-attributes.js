@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
+import { CACHE_TAGS, safeRevalidateTags } from '@/lib/db/cache-tags';
 import {
   getDeviceAttributesQuery,
   createDeviceAttributeQuery,
@@ -73,6 +74,7 @@ export async function createDeviceAttribute(name, groupIds = ['General'], custom
     });
     
     revalidatePath('/dashboard/phones/attributes');
+    safeRevalidateTags(CACHE_TAGS.ATTRIBUTES);
     
     return { success: true, message: 'Attribute created successfully', attribute: newAttribute };
   } catch (error) {
@@ -126,6 +128,7 @@ export async function updateDeviceAttribute(id, newName, newGroupIds, customSlug
 
     revalidatePath('/dashboard/phones/attributes');
     revalidatePath('/dashboard/phones/groups');
+    safeRevalidateTags(CACHE_TAGS.ATTRIBUTES);
     
     return { success: true, message: 'Attribute updated successfully' };
   } catch (error) {
@@ -153,6 +156,7 @@ export async function deleteDeviceAttribute(id) {
     await deleteDeviceAttributeQuery(id);
     
     revalidatePath('/dashboard/phones/attributes');
+    safeRevalidateTags(CACHE_TAGS.ATTRIBUTES);
     
     return { success: true, message: 'Attribute deleted successfully' };
   } catch (error) {
@@ -200,6 +204,7 @@ export async function addAttributeTerm(attributeId, term) {
     await updateDeviceAttributeQuery(attributeId, { terms: updatedTerms });
     
     revalidatePath('/dashboard/phones/attributes');
+    safeRevalidateTags(CACHE_TAGS.ATTRIBUTES);
     
     return { success: true, message: 'Term added successfully' };
   } catch (error) {
@@ -237,6 +242,7 @@ export async function deleteAttributeTerm(attributeId, term) {
     
     await updateDeviceAttributeQuery(attributeId, { terms: updatedTerms });
     revalidatePath('/dashboard/phones/attributes');
+    safeRevalidateTags(CACHE_TAGS.ATTRIBUTES);
     
     return { success: true, message: 'Term deleted successfully' };
   } catch (error) {
@@ -264,6 +270,7 @@ export async function reassignAttributeGroup(oldGroup, newGroup) {
 
     await reassignAttributeGroupQuery(oldGroup, newGroup);
     revalidatePath('/dashboard/phones/attributes');
+    safeRevalidateTags(CACHE_TAGS.ATTRIBUTES);
     
     return { success: true };
   } catch (error) {
@@ -297,6 +304,7 @@ export async function reorderDeviceAttributes(orderedIds) {
     }
     
     revalidatePath('/dashboard/phones/attributes');
+    safeRevalidateTags(CACHE_TAGS.ATTRIBUTES);
     return { success: true };
   } catch (error) {
     console.error('Error reordering device attributes:', error);

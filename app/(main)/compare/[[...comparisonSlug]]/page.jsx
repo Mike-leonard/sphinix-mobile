@@ -3,8 +3,10 @@ import Link from 'next/link';
 import { redirect, permanentRedirect } from 'next/navigation';
 import { ArrowLeftRight } from 'lucide-react';
 import { getSettings } from '@/actions/settings';
-import { getPublishedDevicesByIds, publishedDevices } from '@/actions/devices';
+import { getPublishedDevicesByIds, publishedDeviceSummaries } from '@/actions/devices';
 import { rawOrigin, getDeviceFirstImage, generateBrandSlug } from '@/lib/utils';
+
+export const revalidate = 3600;
 import {
   buildComparisonSlug,
   parseComparisonSlug,
@@ -151,7 +153,7 @@ export default async function ComparePage({ params, searchParams }) {
   }
 
   if (!compareList || compareList.length === 0) {
-    const popularCandidates = await publishedDevices({ limit: 80 });
+    const popularCandidates = await publishedDeviceSummaries(80);
     const popularComparisons = generateComparisonPairs(popularCandidates || [], 30);
     return <EmptyState popularComparisons={popularComparisons} />;
   }
@@ -169,8 +171,8 @@ export default async function ComparePage({ params, searchParams }) {
 
   const verdict = buildComparisonVerdict(compareList, curated);
 
-  // Fetch published candidates for related curated comparison internal links
-  const allPublished = await publishedDevices({ limit: 80 });
+  // Fetch cached lightweight published summaries for related curated comparison internal links
+  const allPublished = await publishedDeviceSummaries(80);
   const relatedComparisons = getRelatedCuratedComparisons(compareList, allPublished || [], 6);
 
   // Dynamic grid column class based on number of devices

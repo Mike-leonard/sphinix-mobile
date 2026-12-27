@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
+import { CACHE_TAGS, safeRevalidateTags } from '@/lib/db/cache-tags';
 import {
   getAllDeviceBrandsQuery,
   getAllDeviceBrandsDetailedQuery,
@@ -104,6 +105,7 @@ export async function createDeviceBrand(newBrand, seoData = {}) {
     revalidatePath('/dashboard/phones/new');
     revalidatePath('/dashboard/phones/[id]/edit');
     revalidatePath('/phones');
+    safeRevalidateTags(CACHE_TAGS.BRANDS, CACHE_TAGS.DEVICES);
 
     return { success: true, message: 'Brand created successfully', brand: created };
   } catch (error) {
@@ -158,6 +160,7 @@ export async function updateDeviceBrand(oldBrand, newBrand, seoData = {}) {
     revalidatePath('/phones');
     revalidatePath(`/phones/${trimmedBrand.toLowerCase()}`);
     revalidatePath(`/phones/${oldBrand.toLowerCase()}`);
+    safeRevalidateTags(CACHE_TAGS.BRANDS, CACHE_TAGS.DEVICES);
 
     return { success: true, message: 'Brand updated successfully' };
   } catch (error) {
@@ -195,6 +198,7 @@ export async function deleteDeviceBrand(brandToDelete) {
     revalidatePath('/dashboard/phones/new');
     revalidatePath('/dashboard/phones/[id]/edit');
     revalidatePath('/phones');
+    safeRevalidateTags(CACHE_TAGS.BRANDS, CACHE_TAGS.DEVICES);
 
     return { success: true, message: 'Brand deleted successfully' };
   } catch (error) {

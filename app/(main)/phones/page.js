@@ -4,9 +4,11 @@ import Pagination from '@/components/Pagination';
 import RightSidebar from '@/components/sidebar/RightSidebar';
 import DeviceCatalogView from './_components/DeviceCatalogView';
 import { getDeviceFilters } from '@/actions/device-filters';
-import { publishedDevices, publishedDevicesCount, getDeviceViewMode } from '@/actions/devices';
+import { publishedDevices, publishedDevicesCount } from '@/actions/devices';
 import { getDeviceBrands } from '@/actions/device-brands';
 import { getSettings } from '@/actions/settings';
+
+export const revalidate = 3600;
 
 export default async function DevicesPage({ searchParams }) {
   const resolvedSearchParams = await searchParams;
@@ -31,13 +33,9 @@ export default async function DevicesPage({ searchParams }) {
     });
   }
 
-  // 1. Fetch settings and current saved viewMode from cookies (pure cookie persistence without query params)
-  const [settings, cookieViewMode] = await Promise.all([
-    getSettings(),
-    getDeviceViewMode()
-  ]);
-
-  const viewMode = cookieViewMode || 'grid';
+  // 1. Fetch cached site settings (viewMode preference is restored client-side to keep SSR cacheable)
+  const settings = await getSettings();
+  const viewMode = 'grid';
   const ITEMS_PER_PAGE = settings?.appearance?.phones?.deviceLimit ?? settings?.appearance?.devices?.deviceLimit ?? 12;
   const deviceCardSpecLimit = settings?.appearance?.phones?.deviceCardSpecLimit ?? settings?.appearance?.devices?.deviceCardSpecLimit ?? 3;
   const freq = settings?.advertisements?.injectionFrequency?.phonesPageGrid || 6;

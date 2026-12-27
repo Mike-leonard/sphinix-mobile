@@ -1,10 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams, usePathname } from 'next/navigation';
 
-export default function Pagination({ currentPage, totalPages }) {
+function PaginationInner({ currentPage, totalPages }) {
   const searchParams = useSearchParams();
   const pathname = usePathname();
 
@@ -83,5 +83,13 @@ export default function Pagination({ currentPage, totalPages }) {
       )}
 
     </div>
+  );
+}
+
+export default function Pagination(props) {
+  return (
+    <Suspense fallback={null}>
+      <PaginationInner {...props} />
+    </Suspense>
   );
 }

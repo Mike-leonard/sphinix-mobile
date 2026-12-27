@@ -4,13 +4,16 @@ import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
 import { generateDeviceSlug } from '@/lib/utils';
+import { CACHE_TAGS, safeRevalidateTags } from '@/lib/db/cache-tags';
 import {
   getAllDevicesQuery,
+  getAllDeviceIdsQuery,
   getDeviceByIdQuery,
   getPublishedDeviceByIdQuery,
   getDevicesByIdsQuery,
   getPublishedDevicesByIdsQuery,
   getPublishedDevicesQuery,
+  getPublishedDeviceSummariesQuery,
   getPublishedDevicesCountQuery,
   getDeviceBrandCountsQuery,
   getNewArrivalsQuery,
@@ -22,6 +25,18 @@ import {
   restoreDeviceQuery,
   reassignDeviceBrandQuery
 } from '@/queries/devices';
+
+function invalidateDeviceCaches() {
+  safeRevalidateTags(CACHE_TAGS.DEVICES, CACHE_TAGS.SEARCH_INDEX);
+  try {
+    revalidatePath('/');
+    revalidatePath('/phones');
+    revalidatePath('/compare');
+    revalidatePath('/sitemap.xml');
+  } catch {
+    // Ignore outside request context
+  }
+}
 
 /**
  * -----------------------------------------------------------------------------
@@ -149,6 +164,15 @@ export async function publishedDevices(optionsOrLimit = 10, queryParam = '', bra
   }
 }
 
+export async function publishedDeviceSummaries(limit = 80) {
+  try {
+    return await getPublishedDeviceSummariesQuery(limit);
+  } catch (error) {
+    console.error('Error fetching published device summaries:', error);
+    return [];
+  }
+}
+
 /**
  * -----------------------------------------------------------------------------
  * DEVICE ACTION: publishedDevicesCount
@@ -244,14 +268,14 @@ export async function createDevice(formData) {
   try {
     await requireRole(ROLE_GROUPS.EDITORIAL);
 
-    const devices = await getAllDevicesQuery();
+    const existingIds = new Set(await getAllDeviceIdsQuery());
 
     // Generate new ID (slug)
     let newId = generateDeviceSlug(formData.name);
     let counter = 1;
     let uniqueId = newId;
 
-    while (devices.some(d => d.id === uniqueId)) {
+    while (existingIds.has(uniqueId)) {
       uniqueId = `${newId}-${counter}`;
       counter++;
     }
@@ -287,7 +311,7 @@ export async function createDevice(formData) {
     await createDeviceQuery(deviceData);
 
     revalidatePath('/dashboard/phones');
-    revalidatePath('/phones');
+    invalidateDeviceCaches();
 
     return { success: true, message: 'Device created successfully', id: uniqueId };
   } catch (error) {
@@ -321,10 +345,10 @@ export async function updateDevice(id, formData) {
     if (formData.name && formData.name.trim() !== '' && formData.name !== existing.name) {
       const candidateSlug = generateDeviceSlug(formData.name);
       if (candidateSlug !== id) {
-        const allDevices = await getAllDevicesQuery();
+        const existingIds = new Set(await getAllDeviceIdsQuery());
         let uniqueSlug = candidateSlug;
         let counter = 1;
-        while (allDevices.some(d => d.id === uniqueSlug && d.id !== id)) {
+        while (existingIds.has(uniqueSlug) && uniqueSlug !== id) {
           uniqueSlug = `${candidateSlug}-${counter}`;
           counter++;
         }
@@ -376,7 +400,7 @@ export async function updateDevice(id, formData) {
     revalidatePath('/dashboard/phones');
     revalidatePath(`/phones/${id}`);
     revalidatePath(`/phones/${targetId}`);
-    revalidatePath('/phones');
+    invalidateDeviceCaches();
 
     return { success: true, message: 'Device updated successfully', newId: targetId };
   } catch (error) {
@@ -406,7 +430,7 @@ export async function deleteDevice(id) {
     await deleteDeviceQuery(id);
 
     revalidatePath('/dashboard/phones');
-    revalidatePath('/phones');
+    invalidateDeviceCaches();
 
     return { success: true, message: 'Device permanently deleted' };
   } catch (error) {
@@ -438,7 +462,7 @@ export async function trashDevice(id) {
     await trashDeviceQuery(id);
 
     revalidatePath('/dashboard/phones');
-    revalidatePath('/phones');
+    invalidateDeviceCaches();
 
     return { success: true, message: 'Device moved to trash' };
   } catch (error) {
@@ -465,7 +489,7 @@ export async function restoreDevice(id) {
     await restoreDeviceQuery(id);
 
     revalidatePath('/dashboard/phones');
-    revalidatePath('/phones');
+    invalidateDeviceCaches();
 
     return { success: true, message: 'Device restored as draft' };
   } catch (error) {
@@ -493,7 +517,7 @@ export async function reassignDeviceBrand(oldBrand, newBrand) {
     await reassignDeviceBrandQuery(oldBrand, newBrand);
 
     revalidatePath('/dashboard/phones');
-    revalidatePath('/phones');
+    invalidateDeviceCaches();
 
     return { success: true };
   } catch (error) {
@@ -563,13 +587,13 @@ export async function duplicateDevice(id) {
     if (!original) throw new Error('Original device not found');
 
     const newName = `${original.name} (Copy)`;
-    const allDevices = await getAllDevicesQuery();
+    const existingIds = new Set(await getAllDeviceIdsQuery());
 
     let newId = generateDeviceSlug(newName);
     let counter = 1;
     let uniqueId = newId;
 
-    while (allDevices.some(d => d.id === uniqueId)) {
+    while (existingIds.has(uniqueId)) {
       uniqueId = `${newId}-${counter}`;
       counter++;
     }
@@ -589,7 +613,7 @@ export async function duplicateDevice(id) {
     const created = await createDeviceQuery(duplicatedData);
 
     revalidatePath('/dashboard/phones');
-    revalidatePath('/phones');
+    invalidateDeviceCaches();
 
     return { success: true, data: created, message: 'Device duplicated successfully' };
   } catch (error) {

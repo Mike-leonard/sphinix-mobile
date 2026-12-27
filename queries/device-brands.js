@@ -1,4 +1,6 @@
 import prisma from '@/lib/prisma';
+import { CACHE_TAGS, createCachedQuery, PUBLIC_CACHE_REVALIDATE } from '@/lib/db/cache-tags';
+import { logQueryEgress } from '@/lib/db/query-logger';
 
 const DEFAULT_BRANDS = [
   "Apple", "Asus", "Google", "Honor", "Huawei", "LG", "Motorola",
@@ -15,27 +17,40 @@ const DEFAULT_BRANDS = [
  * @where Called by: `actions/device-brands.js` -> `getDeviceBrands()`
  * @returns {Promise<Array<string>>} List of brand name strings.
  */
-export async function getAllDeviceBrandsQuery() {
-  let brands = await prisma.deviceBrand.findMany({
-    orderBy: { name: 'asc' }
-  });
-
-  // Auto-seed default brands if table is empty
-  if (brands.length === 0) {
-    const dataToInsert = DEFAULT_BRANDS.map(name => ({
-      name,
-      slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-    }));
-    await prisma.deviceBrand.createMany({
-      data: dataToInsert,
-      skipDuplicates: true
-    });
-    brands = await prisma.deviceBrand.findMany({
+const getCachedAllDeviceBrands = createCachedQuery(
+  async () => {
+    const start = Date.now();
+    let brands = await prisma.deviceBrand.findMany({
+      select: { name: true },
       orderBy: { name: 'asc' }
     });
-  }
 
-  return brands.map(b => b.name);
+    // Auto-seed default brands if table is empty
+    if (brands.length === 0) {
+      const dataToInsert = DEFAULT_BRANDS.map(name => ({
+        name,
+        slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+      }));
+      await prisma.deviceBrand.createMany({
+        data: dataToInsert,
+        skipDuplicates: true
+      });
+      brands = await prisma.deviceBrand.findMany({
+        select: { name: true },
+        orderBy: { name: 'asc' }
+      });
+    }
+
+    const names = brands.map(b => b.name);
+    logQueryEgress('brands:names', names, start);
+    return names;
+  },
+  ['brands:all-names'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.BRANDS] }
+);
+
+export async function getAllDeviceBrandsQuery() {
+  return await getCachedAllDeviceBrands();
 }
 
 /**
@@ -72,17 +87,28 @@ export async function getAllDeviceBrandsDetailedQuery() {
  * @param {string} slug - Brand slug or name.
  * @returns {Promise<object|null>} Device brand record or null.
  */
+const getCachedDeviceBrandBySlug = createCachedQuery(
+  async (clean) => {
+    const start = Date.now();
+    const brand = await prisma.deviceBrand.findFirst({
+      where: {
+        OR: [
+          { slug: { equals: clean, mode: 'insensitive' } },
+          { name: { equals: clean, mode: 'insensitive' } }
+        ]
+      }
+    });
+    logQueryEgress(`brands:bySlug(${clean})`, brand, start);
+    return brand;
+  },
+  ['brands:by-slug'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.BRANDS] }
+);
+
 export async function getDeviceBrandBySlugQuery(slug) {
   if (!slug) return null;
   const clean = String(slug).trim().toLowerCase();
-  return await prisma.deviceBrand.findFirst({
-    where: {
-      OR: [
-        { slug: { equals: clean, mode: 'insensitive' } },
-        { name: { equals: clean, mode: 'insensitive' } }
-      ]
-    }
-  });
+  return await getCachedDeviceBrandBySlug(clean);
 }
 
 /**

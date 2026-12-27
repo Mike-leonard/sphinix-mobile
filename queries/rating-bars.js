@@ -1,4 +1,6 @@
 import prisma from '@/lib/prisma';
+import { CACHE_TAGS, createCachedQuery, PUBLIC_CACHE_REVALIDATE } from '@/lib/db/cache-tags';
+import { logQueryEgress } from '@/lib/db/query-logger';
 
 function getPrisma() {
   if (prisma && prisma.ratingBar) {
@@ -22,11 +24,22 @@ function getPrisma() {
  * @where Called by: `actions/rating-bars.js` -> `getRatingBars()`
  * @returns {Promise<Array>} Array of rating bar records.
  */
+const getCachedRatingBars = createCachedQuery(
+  async () => {
+    const start = Date.now();
+    const db = getPrisma();
+    const bars = await db.ratingBar.findMany({
+      orderBy: { order: 'asc' }
+    });
+    logQueryEgress('ratingBars:all', bars, start);
+    return bars;
+  },
+  ['rating-bars:all'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.RATING_BARS] }
+);
+
 export async function getRatingBarsQuery() {
-  const db = getPrisma();
-  return await db.ratingBar.findMany({
-    orderBy: { order: 'asc' }
-  });
+  return await getCachedRatingBars();
 }
 
 /**

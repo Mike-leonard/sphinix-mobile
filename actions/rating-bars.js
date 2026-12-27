@@ -3,6 +3,7 @@
 import crypto from 'crypto';
 import { revalidatePath } from 'next/cache';
 import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
+import { CACHE_TAGS, safeRevalidateTags } from '@/lib/db/cache-tags';
 import {
   getRatingBarsQuery,
   createRatingBarQuery,
@@ -62,6 +63,7 @@ export async function createRatingBar(data) {
     });
     
     revalidatePath('/dashboard/phones/rating-bars');
+    safeRevalidateTags(CACHE_TAGS.RATING_BARS);
     return { success: true, data: newBar };
   } catch (error) {
     console.error('Error creating rating bar:', error);
@@ -103,6 +105,7 @@ export async function updateRatingBar(id, data) {
     });
     
     revalidatePath('/dashboard/phones/rating-bars');
+    safeRevalidateTags(CACHE_TAGS.RATING_BARS);
     return { success: true, data: updatedBar };
   } catch (error) {
     console.error('Error updating rating bar:', error);
@@ -128,6 +131,7 @@ export async function deleteRatingBar(id) {
     await deleteRatingBarQuery(id);
     
     revalidatePath('/dashboard/phones/rating-bars');
+    safeRevalidateTags(CACHE_TAGS.RATING_BARS);
     return { success: true };
   } catch (error) {
     console.error('Error deleting rating bar:', error);
@@ -153,6 +157,7 @@ export async function reorderRatingBars(orderedIds) {
     await reorderRatingBarsQuery(orderedIds);
     
     revalidatePath('/dashboard/phones/rating-bars');
+    safeRevalidateTags(CACHE_TAGS.RATING_BARS);
     return { success: true };
   } catch (error) {
     console.error('Error reordering rating bars:', error);

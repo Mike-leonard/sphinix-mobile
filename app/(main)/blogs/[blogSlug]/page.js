@@ -10,6 +10,8 @@ import AdBanner from '@/components/ads/AdBanner';
 import { getPublishedBlogBySlug, getRelatedBlogs } from '@/actions/blogs';
 import { serializeJsonLd } from '@/lib/security/sanitize';
 
+export const revalidate = 3600;
+
 /**
  * Generates dynamic SEO metadata for individual blog post pages.
  */

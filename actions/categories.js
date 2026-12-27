@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireRole, ROLE_GROUPS } from '@/lib/auth-guards';
+import { CACHE_TAGS, safeRevalidateTags } from '@/lib/db/cache-tags';
 import {
   getAllCategoriesQuery,
   getCategoryByNameQuery,
@@ -105,6 +106,7 @@ export async function createCategory(newCategory) {
     revalidatePath('/dashboard/blogs');
     revalidatePath('/dashboard/blogs/categories');
     revalidatePath('/dashboard/blogs/new');
+    safeRevalidateTags(CACHE_TAGS.CATEGORIES, CACHE_TAGS.BLOGS);
 
     return { success: true, message: 'Category created successfully' };
   } catch (error) {
@@ -156,6 +158,7 @@ export async function updateCategory(oldCategory, newCategory) {
     revalidatePath('/dashboard/blogs');
     revalidatePath('/dashboard/blogs/categories');
     revalidatePath('/dashboard/blogs/new');
+    safeRevalidateTags(CACHE_TAGS.CATEGORIES, CACHE_TAGS.BLOGS);
 
     return { success: true, message: 'Category updated successfully' };
   } catch (error) {
@@ -193,6 +196,7 @@ export async function deleteCategory(categoryToDelete) {
     revalidatePath('/dashboard/blogs');
     revalidatePath('/dashboard/blogs/categories');
     revalidatePath('/dashboard/blogs/new');
+    safeRevalidateTags(CACHE_TAGS.CATEGORIES, CACHE_TAGS.BLOGS);
 
     return { success: true, message: 'Category deleted successfully' };
   } catch (error) {

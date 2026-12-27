@@ -1,4 +1,6 @@
 import prisma from '@/lib/prisma';
+import { CACHE_TAGS, createCachedQuery, PUBLIC_CACHE_REVALIDATE } from '@/lib/db/cache-tags';
+import { logQueryEgress } from '@/lib/db/query-logger';
 
 function getPrisma() {
   if (prisma && prisma.deviceFilter) {
@@ -21,12 +23,23 @@ function getPrisma() {
  * @where Called by: `actions/device-filters.js` -> `getDeviceFilters()`
  * @returns {Promise<Array>} Array of filter group records.
  */
+const getCachedDeviceFilters = createCachedQuery(
+  async () => {
+    const start = Date.now();
+    const client = getPrisma();
+    if (!client || !client.deviceFilter) return [];
+    const filters = await client.deviceFilter.findMany({
+      orderBy: { order: 'asc' }
+    });
+    logQueryEgress('filters:all', filters, start);
+    return filters;
+  },
+  ['filters:all'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.FILTERS] }
+);
+
 export async function getDeviceFiltersQuery() {
-  const client = getPrisma();
-  if (!client || !client.deviceFilter) return [];
-  return await client.deviceFilter.findMany({
-    orderBy: { order: 'asc' }
-  });
+  return await getCachedDeviceFilters();
 }
 
 /**

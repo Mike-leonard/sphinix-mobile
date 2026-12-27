@@ -1,8 +1,10 @@
 import React from 'react';
 import { notFound } from 'next/navigation';
-import { getPublishedDeviceById, publishedDevices } from '@/actions/devices';
+import { getPublishedDeviceById, publishedDeviceSummaries } from '@/actions/devices';
 import { getRatingBars } from '@/actions/rating-bars';
 import { getDeviceAttributes } from '@/actions/device-attributes';
+
+export const revalidate = 3600;
 
 import DeviceBreadcrumb from './_components/DeviceBreadcrumb';
 import DeviceGallery from './_components/DeviceGallery';
@@ -69,7 +71,7 @@ export default async function DeviceDetailsPage({ params }) {
     getPublishedDeviceById(deviceSlug),
     getRatingBars(),
     getDeviceAttributes(),
-    publishedDevices({ limit: 80 })
+    publishedDeviceSummaries(80)
   ]);
 
   if (!device || device.status !== 'published') {

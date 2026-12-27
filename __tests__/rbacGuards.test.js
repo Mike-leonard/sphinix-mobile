@@ -22,6 +22,7 @@ vi.mock('@/queries/blogs', () => ({
 
 vi.mock('@/queries/devices', () => ({
   getAllDevicesQuery: vi.fn().mockResolvedValue([{ id: 'p1', name: 'Phone' }]),
+  getAllDeviceIdsQuery: vi.fn().mockResolvedValue(['p1']),
   getDeviceByIdQuery: vi.fn().mockResolvedValue({ id: 'p1', name: 'Phone', status: 'draft', specs: {} }),
   getDevicesByIdsQuery: vi.fn().mockResolvedValue([]),
   createDeviceQuery: vi.fn().mockResolvedValue({ id: 'p2' }),

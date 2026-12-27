@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { ThemeToggle } from '../../lib/ThemeToggle';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,32 @@ import UserProfileDropdown from './UserProfileDropdown';
 
 export default function Navbar({ user, searchQuery, setSearchQuery, selectedCategory = "", setSelectedCategory }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [sessionUser, setSessionUser] = useState(user ?? null);
+
+  // Only hydrate session on public pages when caller didn't supply user prop AND a Supabase auth cookie exists
+  useEffect(() => {
+    if (user !== undefined) {
+      return;
+    }
+    // Only check session on public pages when a Supabase auth cookie is present in the browser
+    if (typeof document === 'undefined' || !/(?:^|;\s*)sb-[^=]+=/.test(document.cookie || '')) {
+      return;
+    }
+    let cancelled = false;
+    import('@/actions/auth')
+      .then((mod) => (typeof mod.verifySession === 'function' ? mod.verifySession() : null))
+      .then((verified) => {
+        if (!cancelled && verified) {
+          setSessionUser(verified);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const activeUser = user !== undefined ? user : sessionUser;
 
   const navLinks = [
     { name: 'Home', href: '/' },
@@ -51,9 +77,9 @@ export default function Navbar({ user, searchQuery, setSearchQuery, selectedCate
 
           {/* Desktop User/Sign In */}
           <div className="hidden sm:block">
-            {user ? (
+            {activeUser ? (
               <UserProfileDropdown
-                user={user}
+                user={activeUser}
                 dropdownClasses="right-0 mt-2 slide-in-from-top-2"
               />
             ) : (
@@ -74,7 +100,7 @@ export default function Navbar({ user, searchQuery, setSearchQuery, selectedCate
         setSearchQuery={setSearchQuery}
         selectedCategory={selectedCategory}
         setSelectedCategory={setSelectedCategory}
-        user={user}
+        user={activeUser}
       />
     </header>
   );

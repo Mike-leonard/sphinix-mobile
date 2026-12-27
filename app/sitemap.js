@@ -2,8 +2,53 @@ import prisma from '@/lib/prisma';
 import { getSettings } from '@/actions/settings';
 import { generateBrandSlug, generateBlogSlug } from '@/lib/utils';
 import { generateComparisonPairs } from '@/lib/devices/comparison-helpers';
+import { CACHE_TAGS, createCachedQuery, PUBLIC_CACHE_REVALIDATE } from '@/lib/db/cache-tags';
+import { logQueryEgress } from '@/lib/db/query-logger';
 
-export const revalidate = 86400; // Cache sitemap for 24 hours
+export const revalidate = 3600; // Cache sitemap for 1 hour + tag revalidation on publish/edit/delete
+
+const getSitemapDevices = createCachedQuery(
+  async () => {
+    const start = Date.now();
+    const rows = await prisma.device.findMany({
+      where: { status: 'PUBLISHED' },
+      select: {
+        id: true,
+        name: true,
+        brandName: true,
+        updatedAt: true,
+        isTopRated: true,
+        isNew: true,
+        rating: true,
+      },
+      orderBy: [
+        { isTopRated: 'desc' },
+        { isNew: 'desc' },
+        { rating: 'desc' },
+        { updatedAt: 'desc' },
+      ],
+    });
+    logQueryEgress('sitemap:devices', rows, start);
+    return rows;
+  },
+  ['sitemap:published-devices'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.DEVICES] }
+);
+
+const getSitemapBlogs = createCachedQuery(
+  async () => {
+    const start = Date.now();
+    const rows = await prisma.blog.findMany({
+      where: { status: 'PUBLISHED' },
+      select: { id: true, title: true, updatedAt: true },
+      orderBy: { updatedAt: 'desc' },
+    });
+    logQueryEgress('sitemap:blogs', rows, start);
+    return rows;
+  },
+  ['sitemap:published-blogs'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.BLOGS] }
+);
 
 /**
  * Safely parses Date objects to avoid serialization crashes in Next.js
@@ -78,24 +123,7 @@ export default async function sitemap() {
     let phoneRoutes = [];
     let publishedDevices = [];
     try {
-      publishedDevices = await prisma.device.findMany({
-        where: { status: 'PUBLISHED' },
-        select: {
-          id: true,
-          name: true,
-          brandName: true,
-          updatedAt: true,
-          isTopRated: true,
-          isNew: true,
-          rating: true
-        },
-        orderBy: [
-          { isTopRated: 'desc' },
-          { isNew: 'desc' },
-          { rating: 'desc' },
-          { updatedAt: 'desc' }
-        ]
-      });
+      publishedDevices = await getSitemapDevices();
 
       const brandLatestMap = new Map();
       phoneRoutes = (publishedDevices || []).map((device) => {
@@ -145,11 +173,7 @@ export default async function sitemap() {
     // Dynamic published blog articles (deduplicated by slug)
     let blogRoutes = [];
     try {
-      const publishedBlogs = await prisma.blog.findMany({
-        where: { status: 'PUBLISHED' },
-        select: { id: true, title: true, updatedAt: true },
-        orderBy: { updatedAt: 'desc' }
-      });
+      const publishedBlogs = await getSitemapBlogs();
 
       const seenBlogSlugs = new Set();
       for (const blog of publishedBlogs || []) {

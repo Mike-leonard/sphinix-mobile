@@ -6,7 +6,7 @@ import RightSidebar from '@/components/sidebar/RightSidebar';
 import { getSettings } from '@/actions/settings';
 import { getNewArrivals } from '@/actions/devices';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 3600;
 
 export default async function Home() {
 

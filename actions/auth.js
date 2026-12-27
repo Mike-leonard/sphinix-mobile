@@ -1,6 +1,8 @@
 'use server';
 
 import crypto from 'crypto';
+import { cache } from 'react';
+import { cookies } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
 import { getUserById, createUser, verifyUserEmail } from '@/queries/users';
 
@@ -31,15 +33,24 @@ function isAllowedE2ECaptchaBypass(token) {
  * @security Server-side session verification via Supabase Auth + Prisma user sync.
  * @returns {Promise<{ id: string, email: string, name: string, role: string, emailVerified: boolean, createdAt: Date } | null>} User session object or `null` if unauthenticated.
  */
-export async function verifySession() {
+async function loadVerifiedSession({ skipCookieFastPath = false } = {}) {
   try {
+    if (!skipCookieFastPath) {
+      try {
+        const cookieStore = await cookies();
+        const hasAuthCookie = cookieStore.getAll().some((c) => c.name.startsWith('sb-'));
+        if (!hasAuthCookie) {
+          return null;
+        }
+      } catch {
+        // Outside Next.js request context (e.g. unit tests) — proceed to createClient()
+      }
+    }
+
     const supabase = await createClient();
     const { data: { user }, error } = await supabase.auth.getUser();
     
-    if (error) {
-      return null;
-    }
-    if (!user) {
+    if (error || !user) {
       return null;
     }
     
@@ -74,6 +85,13 @@ export async function verifySession() {
     console.error("Session verification error:", error);
     return null;
   }
+}
+
+// Deduplicate session + DB user lookups within a single server request
+const getCachedVerifiedSession = cache(() => loadVerifiedSession());
+
+export async function verifySession() {
+  return await getCachedVerifiedSession();
 }
 
 /**
@@ -112,8 +130,8 @@ export async function loginAction(email, password, turnstileToken) {
       return { success: false, message: error.message };
     }
 
-    // Verify session to get the role
-    const sessionUser = await verifySession();
+    // Verify session freshly right after signInWithPassword (bypassing pre-login cache)
+    const sessionUser = await loadVerifiedSession({ skipCookieFastPath: true });
     
     const role = sessionUser?.role || 'Normal';
 

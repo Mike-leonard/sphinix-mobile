@@ -1,4 +1,6 @@
 import prisma from '@/lib/prisma';
+import { CACHE_TAGS, createCachedQuery, PUBLIC_CACHE_REVALIDATE } from '@/lib/db/cache-tags';
+import { logQueryEgress } from '@/lib/db/query-logger';
 
 export function slugifyCategory(name) {
   return name
@@ -17,10 +19,21 @@ export function slugifyCategory(name) {
  * @where Called by: `actions/categories.js` -> `getCategories()`
  * @returns {Promise<Array>} List of blog category records.
  */
+const getCachedAllCategories = createCachedQuery(
+  async () => {
+    const start = Date.now();
+    const categories = await prisma.blogCategory.findMany({
+      orderBy: { name: 'asc' }
+    });
+    logQueryEgress('categories:all', categories, start);
+    return categories;
+  },
+  ['categories:all'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.CATEGORIES] }
+);
+
 export async function getAllCategoriesQuery() {
-  return await prisma.blogCategory.findMany({
-    orderBy: { name: 'asc' }
-  });
+  return await getCachedAllCategories();
 }
 
 /**
