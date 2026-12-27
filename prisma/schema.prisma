@@ -52,6 +52,7 @@ model Device {
   rating      Float       @default(0)
   isNew       Boolean     @default(false)
   isTopRated  Boolean     @default(false)
+  isFlagship  Boolean     @default(false)
   status      StatusType  @default(DRAFT)
   specs       Json
 

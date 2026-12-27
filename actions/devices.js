@@ -18,6 +18,7 @@ import {
   getDeviceBrandCountsQuery,
   getNewArrivalsQuery,
   getTopRatedDevicesQuery,
+  getFlagshipDevicesQuery,
   createDeviceQuery,
   updateDeviceQuery,
   deleteDeviceQuery,
@@ -255,6 +256,26 @@ export async function getTopRatedDevices(limit = 3) {
 
 /**
  * -----------------------------------------------------------------------------
+ * DEVICE ACTION: getFlagshipDevices
+ * -----------------------------------------------------------------------------
+ * @description Public action: fetches devices marked `isFlagship: true` ordered by rating & updatedAt.
+ * @why Powers the homepage flagship carousel/section.
+ * @where Called by: `app/(main)/page.js`
+ * @security Public read access.
+ * @param {number} limit - Maximum devices to return (default 5).
+ * @returns {Promise<Array>} Array of flagship device objects.
+ */
+export async function getFlagshipDevices(limit = 5) {
+  try {
+    return await getFlagshipDevicesQuery(limit);
+  } catch (error) {
+    console.error('Error fetching flagship devices:', error);
+    return [];
+  }
+}
+
+/**
+ * -----------------------------------------------------------------------------
  * DEVICE ACTION: createDevice
  * -----------------------------------------------------------------------------
  * @description Admin action: creates a new smartphone/device record in PostgreSQL.
@@ -304,6 +325,7 @@ export async function createDevice(formData) {
       rating: parseFloat(formData.rating) || 0,
       isNew: Boolean(formData.isNew),
       isTopRated: Boolean(formData.isTopRated),
+      isFlagship: Boolean(formData.isFlagship),
       status: formData.status || 'draft',
       specs: specsPayload
     };
@@ -363,6 +385,7 @@ export async function updateDevice(id, formData) {
     if (formData.rating !== undefined) updateData.rating = parseFloat(formData.rating);
     if (formData.isNew !== undefined) updateData.isNew = Boolean(formData.isNew);
     if (formData.isTopRated !== undefined) updateData.isTopRated = Boolean(formData.isTopRated);
+    if (formData.isFlagship !== undefined) updateData.isFlagship = Boolean(formData.isFlagship);
     if (formData.status !== undefined) updateData.status = formData.status;
 
     const updatedSpecs = {
@@ -388,6 +411,7 @@ export async function updateDevice(id, formData) {
         rating: updateData.rating !== undefined ? updateData.rating : existing.rating,
         isNew: updateData.isNew !== undefined ? updateData.isNew : existing.isNew,
         isTopRated: updateData.isTopRated !== undefined ? updateData.isTopRated : existing.isTopRated,
+        isFlagship: updateData.isFlagship !== undefined ? updateData.isFlagship : Boolean(existing.isFlagship),
         status: updateData.status || existing.status,
         specs: updatedSpecs
       };
@@ -606,6 +630,7 @@ export async function duplicateDevice(id) {
       rating: parseFloat(original.rating) || 0,
       isNew: Boolean(original.isNew),
       isTopRated: Boolean(original.isTopRated),
+      isFlagship: Boolean(original.isFlagship),
       status: 'draft',
       specs: original.specs ? JSON.parse(JSON.stringify(original.specs)) : {}
     };

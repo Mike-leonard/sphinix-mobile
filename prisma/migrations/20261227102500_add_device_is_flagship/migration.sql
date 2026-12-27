@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Device" ADD COLUMN IF NOT EXISTS "isFlagship" BOOLEAN NOT NULL DEFAULT false;

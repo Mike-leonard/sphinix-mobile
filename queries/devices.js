@@ -21,6 +21,7 @@ export function formatDevice(device) {
     brand: brandVal,
     brandName: brandVal,
     price: device.price !== undefined && device.price !== null ? String(device.price) : '',
+    isFlagship: Boolean(device.isFlagship),
     status: rawStatus,
     description: device.description ?? specsObj.description ?? '',
     expertRatings: device.expertRatings ?? specsObj.expertRatings ?? {},
@@ -75,6 +76,7 @@ export function formatDeviceSummary(row) {
     rating: row.rating ?? 0,
     isNew: Boolean(row.isNew),
     isTopRated: Boolean(row.isTopRated),
+    isFlagship: Boolean(row.isFlagship),
     status: rawStatus,
     batteryMah: row.batteryMah ?? null,
     cameraMainMp: row.cameraMainMp ?? null,
@@ -135,6 +137,7 @@ async function fetchDeviceSummariesByIds(
       rating,
       "isNew",
       "isTopRated",
+      "isFlagship",
       status::text AS status,
       "batteryMah",
       "cameraMainMp",
@@ -426,15 +429,15 @@ export async function getPublishedDevicesByIdsQuery(ids) {
  */
 const getCachedPublishedDevices = createCachedQuery(
   async (serializedKey) => {
-    const { limit, query, brand, offset, filters } = JSON.parse(serializedKey);
+    const { limit, query, brand, offset, filters, sort = 'newest' } = JSON.parse(serializedKey);
     const where = buildPublishedDeviceWhere({ query, brand, filters });
 
     const idRows = await prisma.device.findMany({
       where,
-      orderBy: [
-        { createdAt: 'asc' },
-        { id: 'asc' }
-      ],
+      orderBy:
+        sort === 'oldest'
+          ? [{ createdAt: 'asc' }, { id: 'asc' }]
+          : [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: offset,
       take: limit,
       select: { id: true },
@@ -442,7 +445,7 @@ const getCachedPublishedDevices = createCachedQuery(
 
     return await fetchDeviceSummariesByIds(
       idRows.map((r) => r.id),
-      { label: `devices:catalog(limit=${limit},offset=${offset},brand=${brand})` }
+      { label: `devices:catalog(limit=${limit},offset=${offset},brand=${brand},sort=${sort})` }
     );
   },
   ['devices:published-catalog'],
@@ -460,6 +463,9 @@ export async function getPublishedDevicesQuery(
   let brand = 'All';
   let offset = 0;
   let filters = null;
+
+  const rawSort = (typeof optionsOrLimit === 'object' && optionsOrLimit?.sort) || 'newest';
+  const sort = rawSort === 'oldest' || rawSort === 'asc' ? 'oldest' : 'newest';
 
   if (typeof optionsOrLimit === 'object' && optionsOrLimit !== null) {
     limit = Math.min(Math.max(1, Number(optionsOrLimit.limit ?? 10)), 100);
@@ -484,7 +490,7 @@ export async function getPublishedDevicesQuery(
         )
       : null;
 
-  const key = JSON.stringify({ limit, query, brand, offset, filters: normalizedFilters });
+  const key = JSON.stringify({ limit, query, brand, offset, filters: normalizedFilters, sort });
   return await getCachedPublishedDevices(key);
 }
 
@@ -664,6 +670,36 @@ const getCachedTopRatedDevices = createCachedQuery(
 export async function getTopRatedDevicesQuery(limit = 3) {
   const safeLimit = Math.min(Math.max(1, Number(limit) || 3), 20);
   return await getCachedTopRatedDevices(safeLimit);
+}
+
+/**
+ * -----------------------------------------------------------------------------
+ * QUERY: getFlagshipDevicesQuery
+ * -----------------------------------------------------------------------------
+ * @description Public cached query: fetches lightweight summaries for `isFlagship: true`
+ *              published devices ordered by rating desc, updatedAt desc.
+ */
+const getCachedFlagshipDevices = createCachedQuery(
+  async (safeLimit) => {
+    const idRows = await prisma.device.findMany({
+      where: { status: 'PUBLISHED', isFlagship: true },
+      orderBy: [{ rating: 'desc' }, { updatedAt: 'desc' }],
+      take: safeLimit,
+      select: { id: true },
+    });
+
+    return await fetchDeviceSummariesByIds(
+      idRows.map((r) => r.id),
+      { includeExcerpt: true, includeAllImages: true, label: `devices:flagship(limit=${safeLimit})` }
+    );
+  },
+  ['devices:flagship'],
+  { revalidate: PUBLIC_CACHE_REVALIDATE, tags: [CACHE_TAGS.DEVICES] }
+);
+
+export async function getFlagshipDevicesQuery(limit = 5) {
+  const safeLimit = Math.min(Math.max(1, Number(limit) || 5), 20);
+  return await getCachedFlagshipDevices(safeLimit);
 }
 
 /**

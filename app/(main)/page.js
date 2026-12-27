@@ -4,15 +4,19 @@ import ProductSection from './_components/_sections/ProductSection';
 import BlogSection from './_components/_sections/BlogSection';
 import RightSidebar from '@/components/sidebar/RightSidebar';
 import { getSettings } from '@/actions/settings';
-import { getNewArrivals } from '@/actions/devices';
+import { getFlagshipDevices } from '@/actions/devices';
 
 export const revalidate = 3600;
 
 export default async function Home() {
 
   const settings = await getSettings();
-  const homeLimits = settings?.appearance?.home || { deviceLimit: 8, blogLimit: 3 };
-  const featuredDevices = await getNewArrivals(5);
+  const homeLimits = settings?.appearance?.home || {
+    deviceLimit: 8,
+    blogLimit: 3,
+    deviceSortOrder: 'newest',
+  };
+  const featuredDevices = await getFlagshipDevices();
 
   return (
     <div className="text-slate-800 dark:text-slate-100">
@@ -30,6 +34,7 @@ export default async function Home() {
             {/* LATEST PRODUCTS SECTION */}
             <ProductSection
               limit={homeLimits.deviceLimit}
+              sort={homeLimits.deviceSortOrder || 'newest'}
               isHomePage={true}
             />
 

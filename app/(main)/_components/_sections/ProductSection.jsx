@@ -8,11 +8,12 @@ import { getSettings } from '@/actions/settings';
 
 export default async function ProductSection({
   limit = 8,
+  sort = 'newest',
   isHomePage = false
 }) {
   const [settings, devices] = await Promise.all([
     getSettings(),
-    publishedDevices({ limit })
+    publishedDevices({ limit, sort })
   ]);
 
   const freq = isHomePage 

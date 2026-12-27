@@ -65,7 +65,8 @@ export const defaultSettings = {
     home: {
       deviceLimit: 8,
       blogLimit: 3,
-      deviceCardSpecLimit: 3
+      deviceCardSpecLimit: 3,
+      deviceSortOrder: "newest"
     },
     phones: {
       deviceLimit: 12,

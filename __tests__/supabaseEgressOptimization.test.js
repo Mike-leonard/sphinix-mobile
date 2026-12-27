@@ -229,4 +229,39 @@ describe('Supabase Egress Optimization (P0 & P1)', () => {
     if (prevDebug === undefined) delete process.env.DEBUG_DB_EGRESS;
     else process.env.DEBUG_DB_EGRESS = prevDebug;
   });
+
+  it('orders getPublishedDevicesQuery newest-first by default and supports oldest/newest sort options', async () => {
+    prismaMock.device.findMany.mockResolvedValue([]);
+
+    // Default (no sort passed) -> descending (newest first)
+    await getPublishedDevicesQuery({ limit: 4 });
+    expect(prismaMock.device.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      })
+    );
+
+    // Explicit oldest / asc -> ascending (oldest first)
+    await getPublishedDevicesQuery({ limit: 4, sort: 'oldest' });
+    expect(prismaMock.device.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      })
+    );
+
+    await getPublishedDevicesQuery({ limit: 4, sort: 'asc' });
+    expect(prismaMock.device.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      })
+    );
+
+    // Explicit newest / desc -> descending (newest first)
+    await getPublishedDevicesQuery({ limit: 4, sort: 'newest' });
+    expect(prismaMock.device.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      })
+    );
+  });
 });

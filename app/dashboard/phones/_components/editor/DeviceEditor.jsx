@@ -30,6 +30,7 @@ const DEFAULT_DEVICE = {
   price: '',
   isNew: true,
   isTopRated: false,
+  isFlagship: false,
   status: 'draft',
   allowReviews: true,
   description: '',
@@ -65,7 +66,11 @@ export default function DeviceEditor({ initialDevice = null, brands = [], allAtt
   const router = useRouter();
   const isEditMode = !!initialDevice;
   
-  const [formData, setFormData] = useState(initialDevice || DEFAULT_DEVICE);
+  const [formData, setFormData] = useState(
+    initialDevice
+      ? { ...initialDevice, isFlagship: Boolean(initialDevice.isFlagship) }
+      : DEFAULT_DEVICE
+  );
   const [initialFormState] = useState(formData);
   const [isPending, startTransition] = useTransition();
   const [isGenerating, setIsGenerating] = useState(false);
@@ -97,6 +102,7 @@ export default function DeviceEditor({ initialDevice = null, brands = [], allAtt
         price: formData.price || '',
         isNew: formData.isNew ?? true,
         isTopRated: formData.isTopRated ?? false,
+        isFlagship: formData.isFlagship ?? false,
         status: formData.status || 'draft',
         allowReviews: formData.allowReviews ?? true,
         description: formData.description || '',
@@ -183,7 +189,7 @@ export default function DeviceEditor({ initialDevice = null, brands = [], allAtt
 
         // Handle raw root-level specs JSON (e.g. data/exx.json with Audio, Camera, Battery at root)
         const knownNonSpecRootKeys = new Set([
-          'name', 'brand', 'price', 'isNew', 'isTopRated', 'status',
+          'name', 'brand', 'price', 'isNew', 'isTopRated', 'isFlagship', 'status',
           'allowReviews', 'description', 'expertRatings', 'images', 'imageAlts',
           'affiliates', 'seo', '_meta', 'rating', 'id',
           'specs', 'quickSpecs', 'detailedSpecs'
@@ -229,6 +235,7 @@ export default function DeviceEditor({ initialDevice = null, brands = [], allAtt
           price: rawData.price !== undefined ? String(rawData.price) : prev.price,
           isNew: typeof rawData.isNew === 'boolean' ? rawData.isNew : prev.isNew,
           isTopRated: typeof rawData.isTopRated === 'boolean' ? rawData.isTopRated : prev.isTopRated,
+          isFlagship: typeof rawData.isFlagship === 'boolean' ? rawData.isFlagship : prev.isFlagship,
           status: rawData.status || prev.status || 'draft',
           allowReviews: typeof rawData.allowReviews === 'boolean' ? rawData.allowReviews : prev.allowReviews,
           description: rawData.description !== undefined ? rawData.description : prev.description,
@@ -278,6 +285,7 @@ export default function DeviceEditor({ initialDevice = null, brands = [], allAtt
     startTransition(async () => {
       const dataToSave = {
         ...formData,
+        isFlagship: Boolean(formData.isFlagship),
         specs: prepareDeviceSpecsForSave(formData.specs),
         status: status || formData.status
       };

@@ -9,14 +9,21 @@ export default function LayoutLimitsSection({ settings, handleNestedChange }) {
     handleNestedChange('devices', key, val);
   };
 
+  const homeSortValue =
+    settings.appearance?.home?.deviceSortOrder === 'oldest' ||
+    settings.appearance?.home?.deviceSortOrder === 'asc'
+      ? 'oldest'
+      : 'newest';
+
   return (
     <>
       <div className="space-y-4 pt-4 border-t border-slate-100 dark:border-slate-800">
         <h3 className="text-md font-semibold text-slate-800 dark:text-slate-200">Home Page Layout Limits</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Devices to Show</label>
+            <label htmlFor="home-device-limit" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Devices to Show</label>
             <input
+              id="home-device-limit"
               type="number"
               min="1"
               value={settings.appearance?.home?.deviceLimit ?? 8}
@@ -25,8 +32,21 @@ export default function LayoutLimitsSection({ settings, handleNestedChange }) {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Blogs to Show</label>
+            <label htmlFor="home-device-sort-order" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Devices Sort Order</label>
+            <select
+              id="home-device-sort-order"
+              value={homeSortValue}
+              onChange={(e) => handleNestedChange('home', 'deviceSortOrder', e.target.value)}
+              className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500/50 outline-none"
+            >
+              <option value="newest">Descending (Newest First)</option>
+              <option value="oldest">Ascending (Oldest First)</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="home-blog-limit" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Blogs to Show</label>
             <input
+              id="home-blog-limit"
               type="number"
               min="1"
               value={settings.appearance?.home?.blogLimit ?? 3}
@@ -35,8 +55,9 @@ export default function LayoutLimitsSection({ settings, handleNestedChange }) {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Card Specs Limit</label>
+            <label htmlFor="home-card-specs-limit" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Card Specs Limit</label>
             <input
+              id="home-card-specs-limit"
               type="number"
               min="1"
               max="4"

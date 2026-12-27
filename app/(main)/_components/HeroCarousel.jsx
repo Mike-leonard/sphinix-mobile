@@ -148,7 +148,9 @@ export default function HeroCarousel({ initialDevices = [] }) {
           name: device.name,
           brand: device.brand,
           price: formattedPrice,
-          subtitle: device.isNew ? 'NEW RELEASE FLAGSHIP' : 'TOP RATED SMARTPHONE',
+          subtitle: device.isFlagship
+            ? (device.isNew ? 'NEW RELEASE FLAGSHIP' : 'FLAGSHIP SMARTPHONE')
+            : (device.isNew ? 'NEW RELEASE FLAGSHIP' : 'TOP RATED SMARTPHONE'),
           title: device.name,
           description: cleanDescription,
           imageColor: 'from-brand-500 via-indigo-600 to-purple-700',
